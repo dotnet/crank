@@ -570,7 +570,7 @@ specific language governing permissions and limitations under the License.
 
 -------------------------------------------------------------------
 
-Jint 3.x - BSD 2-Clause
+Jint 4.18.1 - BSD 2-Clause
 
 Copyright (c) 2013, Sebastien Ros
 All rights reserved.
