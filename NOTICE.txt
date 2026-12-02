@@ -44,7 +44,9 @@ SOFTWARE.
 
 -------------------------------------------------------------------
 
-YamlDotNet 8.0.0 - MIT
+Styml 0.1.1 - MIT
+
+Copyright (c) 2026 Sébastien Ros. Portions Copyright (c) .NET Foundation and Contributors.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
@@ -251,7 +253,7 @@ END OF TERMS AND CONDITIONS
 
 -------------------------------------------------------------------
 
-Fluid.Core 1.0.0-beta-9693 - MIT
+Fluid.Core 3.0.1 - MIT
 
 MIT License
 

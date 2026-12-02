@@ -6,7 +6,7 @@
   <ItemGroup>
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <PackageVersion Include="Azure.Messaging.ServiceBus" Version="7.21.0" />
-    <PackageVersion Include="Fluid.Core" Version="2.41.2" />
+    <PackageVersion Include="Fluid.Core" Version="3.0.1" />
     <PackageVersion Include="Jint" Version="4.18.0" />
     <PackageVersion Include="JsonSchema.Net" Version="9.7.0" />
     <PackageVersion Include="McMaster.Extensions.CommandLineUtils" Version="5.1.0" />
@@ -32,7 +32,7 @@
     <PackageVersion Include="Mono.Unix" Version="7.1.0-final.1.21458.1" />
     <PackageVersion Include="NuGet.Versioning" Version="8.0.0" />
     <PackageVersion Include="Octokit" Version="14.0.0" />
-    <PackageVersion Include="Parlot" Version="1.5.9" />
+    <PackageVersion Include="Parlot" Version="2.5.1" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Formatting.Compact" Version="3.0.0" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
@@ -40,10 +40,10 @@
     <PackageVersion Include="System.CommandLine" Version="2.0.15" />
     <PackageVersion Include="System.Diagnostics.PerformanceCounter" Version="10.0.15" />
     <PackageVersion Include="System.IO.Hashing" Version="11.0.0" />
-    <PackageVersion Include="System.IO.Pipelines" Version="10.0.12" />
+    <PackageVersion Include="System.IO.Pipelines" Version="11.0.0" />
     <PackageVersion Include="System.Linq.Async" Version="7.0.1" />
-    <PackageVersion Include="System.Text.Encodings.Web" Version="10.0.12" AllowExplicitReference="true" />
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="System.Text.Encodings.Web" Version="11.0.0" AllowExplicitReference="true" />
+    <PackageVersion Include="Styml" Version="0.1.1" />
     <!-- For component governance - Imported by Microsoft.Azure.Relay and Microsoft.Azure.Relay.AspNetCore -->
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
     <!-- For component governance - Imported by Microsoft.Data.SqlClient -->

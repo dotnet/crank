@@ -24,7 +24,7 @@
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="Microsoft.Data.SqlClient.Extensions.Azure" />
     <PackageReference Include="System.IO.Hashing" />
-    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Styml" />
   </ItemGroup>
 
   <ItemGroup>
