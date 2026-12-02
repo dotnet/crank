@@ -7,7 +7,6 @@
     <FileSignInfo Include="Fluid.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="Parlot.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="TimeZoneConverter.dll" CertificateName="3PartySHA2" />
-    <FileSignInfo Include="Newtonsoft.Json.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="YamlDotNet.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="JetBrains.Annotations.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="Jint.dll" CertificateName="3PartySHA2" />
@@ -19,6 +18,7 @@
     <FileSignInfo Include="McMaster.Extensions.CommandLineUtils.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="MessagePack.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="MessagePack.Annotations.dll" CertificateName="3PartySHA2" />
+    <FileSignInfo Include="Meziantou.Framework.JsonPath.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="Mono.Cecil.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="Mono.Cecil.Mdb.dll" CertificateName="3PartySHA2" />
     <FileSignInfo Include="Mono.Cecil.Pdb.dll" CertificateName="3PartySHA2" />

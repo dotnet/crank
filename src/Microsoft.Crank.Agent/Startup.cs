@@ -17,6 +17,9 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,8 +43,6 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Identity.Client;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using NuGet.Versioning;
 using Repository;
 using Serilog;
@@ -53,6 +54,19 @@ namespace Microsoft.Crank.Agent
 {
     public class Startup
     {
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+            Converters = { new ObjectJsonConverter() }
+        };
+        private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+        private static readonly JsonDocumentOptions JsonParseOptions = new()
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        };
+
         private static readonly string DefaultTargetFramework = "net8.0";
         private static readonly string DefaultChannel = "current";
         private const string DefaultFeedTargetFramework = "11.0";
@@ -261,7 +275,7 @@ namespace Microsoft.Crank.Agent
 
         public void ConfigureServices(IServiceCollection services)
         {
-            services.AddControllersWithViews().AddNewtonsoftJson();
+            services.AddControllersWithViews().AddJsonOptions(options => options.JsonSerializerOptions.PropertyNameCaseInsensitive = true);
             services.AddSingleton(_jobs);
             services.AddSerilog();
         }
@@ -2613,7 +2627,7 @@ namespace Microsoft.Crank.Agent
                     Directory.CreateDirectory(optionsDir);
 
                 var optionsPath = Path.Combine(optionsDir, $"{job.BuildKey}.json");
-                var optionsData = JsonConvert.SerializeObject(job.GetBuildKeyData());
+                var optionsData = JsonSerializer.Serialize(job.GetBuildKeyData(), JsonOptions);
 
                 if (File.Exists(optionsPath))
                 {
@@ -2664,7 +2678,7 @@ namespace Microsoft.Crank.Agent
 
                 // An options file stores information about what is currently stored inside the folder with the given source key
                 var optionsPath = Path.Combine(optionsDir, $"{source.SourceKey}.json");
-                var optionsData = JsonConvert.SerializeObject(source.GetSourceKeyData());
+                var optionsData = JsonSerializer.Serialize(source.GetSourceKeyData(), JsonOptions);
 
                 if (File.Exists(optionsPath))
                 {
@@ -2803,7 +2817,7 @@ namespace Microsoft.Crank.Agent
 
                 try
                 {
-                    var jobStatistics = JsonConvert.DeserializeObject<JobStatistics>(jsonStatistics);
+                    var jobStatistics = JsonSerializer.Deserialize<JobStatistics>(jsonStatistics, JsonOptions);
 
                     Log.Info($"Found {jobStatistics.Metadata.Count} metadata and {jobStatistics.Measurements.Count} measurements");
 
@@ -4142,14 +4156,14 @@ namespace Microsoft.Crank.Agent
                 {
                     Log.Info($"Searching SDK version in global.json");
 
-                    var globalObject = JObject.Parse(File.ReadAllText(globalJsonFilename));
+                    var globalObject = JsonNode.Parse(File.ReadAllText(globalJsonFilename), documentOptions: JsonParseOptions).AsObject();
                     sdkVersion = globalObject["sdk"]["version"].ToString();
 
                     // Patch global.json such that the version for SDK is preserved even though a new one is locally available
                     globalObject["sdk"]["allowPrerelease"] = true;
                     globalObject["sdk"]["rollForward"] = "disable";
 
-                    File.WriteAllText(globalJsonFilename, globalObject.ToString());
+                    File.WriteAllText(globalJsonFilename, globalObject.ToJsonString(IndentedJsonOptions));
 
                     Log.Info($"Detecting global.json SDK version: {sdkVersion}");
                 }
@@ -4169,10 +4183,10 @@ namespace Microsoft.Crank.Agent
                     // File found, we need to update it
                     Log.Info($"Patching existing global.json file");
 
-                    var globalObject = JObject.Parse(File.ReadAllText(globalJsonFilename));
+                    var globalObject = JsonNode.Parse(File.ReadAllText(globalJsonFilename), documentOptions: JsonParseOptions).AsObject();
 
                     // Create the "sdk" property if it doesn't exist
-                    globalObject.TryAdd("sdk", new JObject());
+                    globalObject.TryAdd("sdk", new JsonObject());
 
                     // "sdk": {
                     //    "version": "6.0.101",
@@ -4180,11 +4194,11 @@ namespace Microsoft.Crank.Agent
                     //    "rollForward": "disable"
                     // }
 
-                    globalObject["sdk"]["version"] = new JValue(sdkVersion);
+                    globalObject["sdk"]["version"] = JsonValue.Create(sdkVersion);
                     globalObject["sdk"]["allowPrerelease"] = true;
                     globalObject["sdk"]["rollForward"] = "disable";
 
-                    File.WriteAllText(globalJsonFilename, globalObject.ToString());
+                    File.WriteAllText(globalJsonFilename, globalObject.ToJsonString(IndentedJsonOptions));
                 }
             }
 
@@ -4218,10 +4232,10 @@ namespace Microsoft.Crank.Agent
             return $"{GetNuGetFlatContainerUrl(GetFeedName(version))}/{packageName}/index.json";
         }
 
-        private static async Task<JObject> GetLatestProductVersions(SupportedDotNetVersion version)
+        private static async Task<JsonObject> GetLatestProductVersions(SupportedDotNetVersion version)
         {
             var url = $"https://aka.ms/dotnet/{version.Version}.1xx/daily/productCommit-{GetPlatformMoniker()}.json";
-            return JObject.Parse(await DownloadContentAsync(url, cacheDuration: _latestProductVersionsCacheDuration));
+            return JsonNode.Parse(await DownloadContentAsync(url, cacheDuration: _latestProductVersionsCacheDuration), documentOptions: JsonParseOptions).AsObject();
         }
 
         private static Dictionary<string, string> CreateCrankNuGetSources()
@@ -4562,9 +4576,9 @@ namespace Microsoft.Crank.Agent
             // File found, we need to update it
             Log.Info($"Patching {Path.GetFileName(runtimeConfigFilename)} ");
 
-            var runtimeObject = JObject.Parse(File.ReadAllText(runtimeConfigFilename));
+            var runtimeObject = JsonNode.Parse(File.ReadAllText(runtimeConfigFilename), documentOptions: JsonParseOptions).AsObject();
 
-            var runtimeOptions = runtimeObject["runtimeOptions"] as JObject;
+            var runtimeOptions = runtimeObject["runtimeOptions"] as JsonObject;
 
             if (runtimeOptions.ContainsKey("includedFrameworks"))
             {
@@ -4576,21 +4590,23 @@ namespace Microsoft.Crank.Agent
             runtimeOptions.Remove("framework");
 
             // Create the "frameworks" property instead
-            var frameworks = new JArray();
+            var frameworks = new JsonArray();
             runtimeOptions.TryAdd("frameworks", frameworks);
 
             frameworks.Add(
-                    new JObject(
-                        new JProperty("name", "Microsoft.NETCore.App"),
-                        new JProperty("version", runtimeversion)
-                    ));
+                    new JsonObject
+                    {
+                        ["name"] = "Microsoft.NETCore.App",
+                        ["version"] = runtimeversion
+                    });
             frameworks.Add(
-                    new JObject(
-                        new JProperty("name", "Microsoft.AspNetCore.App"),
-                        new JProperty("version", aspnetcoreversion)
-                    ));
+                    new JsonObject
+                    {
+                        ["name"] = "Microsoft.AspNetCore.App",
+                        ["version"] = aspnetcoreversion
+                    });
 
-            File.WriteAllText(runtimeConfigFilename, runtimeObject.ToString());
+            File.WriteAllText(runtimeConfigFilename, runtimeObject.ToJsonString(IndentedJsonOptions));
         }
 
         private static async Task<string> ResolveSdkVersion(string sdkVersion, string targetFramework)
@@ -4754,7 +4770,7 @@ namespace Microsoft.Crank.Agent
         public static async Task<string> GetAspNetSdkVersion()
         {
             var globalJson = await DownloadContentAsync(_aspnetSdkVersionUrl, maxRetries: 5, timeout: 10, cacheDuration: _aspnetSdkVersionCacheDuration);
-            var globalObject = JObject.Parse(globalJson);
+            var globalObject = JsonNode.Parse(globalJson, documentOptions: JsonParseOptions).AsObject();
             return globalObject["sdk"]["version"].ToString();
         }
 
@@ -4769,12 +4785,13 @@ namespace Microsoft.Crank.Agent
             try
             {
                 var content = await DownloadContentAsync(metadataUrl, cacheDuration: TimeSpan.FromDays(1));
-                var index = JObject.Parse(content);
+                var index = JsonNode.Parse(content, documentOptions: JsonParseOptions).AsObject();
 
-                var aspnet = index.SelectToken($"$.releases[0].aspnetcore-runtime.version").ToString();
-                var sdk = index.SelectToken($"$.releases[0].sdk.version").ToString();
-                var runtime = index.SelectToken($"$.releases[0].runtime.version").ToString();
-                var desktop = index.SelectToken($"$.releases[0].windowsdesktop.version").ToString();
+                var firstRelease = index["releases"]?[0];
+                var aspnet = firstRelease?["aspnetcore-runtime"]?["version"]?.ToString();
+                var sdk = firstRelease?["sdk"]?["version"]?.ToString();
+                var runtime = firstRelease?["runtime"]?["version"]?.ToString();
+                var desktop = firstRelease?["windowsdesktop"]?["version"]?.ToString();
 
                 return (runtime, desktop, aspnet, sdk);
             }
@@ -6295,9 +6312,11 @@ namespace Microsoft.Crank.Agent
 
         private static async Task<string> GetFlatContainerVersion(string packageIndexUrl, string versionPrefix, bool checkDotnetInstallUrl = false)
         {
-            var root = JObject.Parse(await DownloadContentAsync(packageIndexUrl, cacheDuration: TimeSpan.FromHours(1)));
+            var packageIndex = await DownloadContentAsync(packageIndexUrl, cacheDuration: TimeSpan.FromHours(1));
+            var root = JsonNode.Parse(packageIndex, documentOptions: JsonParseOptions).AsObject();
 
             var matchingVersions = root["versions"]
+                .AsArray()
                 .Select(x => x.ToString())
                 // Unlisting these versions manually as they are breaking the order of 5.0.0-alpha.X
                 .Where(x => !x.StartsWith("5.0.0-alpha1"))

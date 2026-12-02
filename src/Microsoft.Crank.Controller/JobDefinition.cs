@@ -4,11 +4,11 @@
 
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace Microsoft.Crank.Controller
 {
-    class JobDefinition : Dictionary<string, JObject>
+    class JobDefinition : Dictionary<string, JsonObject>
     {
         public JobDefinition() : base(StringComparer.OrdinalIgnoreCase)
         {

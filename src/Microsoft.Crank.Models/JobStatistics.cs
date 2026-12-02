@@ -3,12 +3,15 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace Microsoft.Crank.Models
 {
     public class JobStatistics
     {
+        [JsonInclude]
         public List<MeasurementMetadata> Metadata = new List<MeasurementMetadata>();
+        [JsonInclude]
         public List<Measurement> Measurements = new List<Measurement>();
     }
 }
