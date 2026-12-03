@@ -26,6 +26,20 @@ Options:
   --service              Enables Crank.Agent to run as a windows service
 ```
 
+## Building the Docker image
+
+From the repository root:
+
+```sh
+docker build -t crank-agent -f docker/agent/Dockerfile .
+```
+
+The Ubuntu image installs current OpenSSL packages without debug symbols by
+default. To include OpenSSL debug symbols for profiling, add
+`--build-arg INSTALL_OPENSSL_DEBUG_SYMBOLS=true`. Ubuntu's debug-symbol repository
+can lag behind security updates; an opt-in build fails if matching symbols are
+unavailable rather than downgrading OpenSSL or silently omitting symbols.
+
 ## Security
 
 The agent accepts trusted job definitions that can execute arbitrary programs and
