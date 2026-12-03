@@ -16,7 +16,6 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute
 
 ARG CPUNAME=x86_64
 ARG ENABLE_FIPS_MODE=false
-ARG INSTALL_OPENSSL_DEBUG_SYMBOLS=false
 
 # Install dotnet-symbols
 RUN dotnet tool install -g dotnet-symbol
@@ -62,17 +61,21 @@ RUN apt-get update \
         python-is-python3 python3-dev python3-setuptools
 
 ENV DEBIAN_FRONTEND=noninteractive
-# Debug symbols can lag behind security updates, so install them only when requested.
+# Debug symbols can lag behind security updates, so failure to install them is non-fatal.
 # ddebs redirects HTTPS to HTTP; signed-by still verifies the repository signatures.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         openssl libssl-dev \
-    && if [ "$INSTALL_OPENSSL_DEBUG_SYMBOLS" = "true" ]; then \
+    && if \
         apt-get install -y --no-install-recommends ubuntu-dbgsym-keyring \
         && echo 'deb [signed-by=/usr/share/keyrings/ubuntu-dbgsym-keyring.gpg] http://ddebs.ubuntu.com resolute main restricted universe multiverse' > /etc/apt/sources.list.d/ddebs.list \
         && echo 'deb [signed-by=/usr/share/keyrings/ubuntu-dbgsym-keyring.gpg] http://ddebs.ubuntu.com resolute-updates main restricted universe multiverse' >> /etc/apt/sources.list.d/ddebs.list \
         && apt-get update \
         && apt-get install -y --no-install-recommends openssl-dbgsym libssl3t64-dbgsym; \
+    then \
+        echo "OpenSSL debug symbols installed."; \
+    else \
+        echo "Warning: OpenSSL debug symbols could not be installed; continuing without them."; \
     fi \
     && openssl version
 
