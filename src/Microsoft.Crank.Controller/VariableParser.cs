@@ -4,6 +4,7 @@
 
 using System;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using McMaster.Extensions.CommandLineUtils.Abstractions;
@@ -34,7 +35,7 @@ namespace Microsoft.Crank.Controller
             try
             {
                 // variable value, a json format value, such as json object, array, number, etc.
-                var variableValue = JsonNode.Parse(fragments[1].Trim(), documentOptions: JsonParseOptions);
+                var variableValue = JsonNode.Parse(NormalizeQuotes(fragments[1].Trim()), documentOptions: JsonParseOptions);
 
                 return (variableKey, variableValue);
             }
@@ -44,6 +45,72 @@ namespace Microsoft.Crank.Controller
                 $"Invalid {argName} argument: '{variableKey}' is not a valid JSON value.",
                 ex);
             }
+        }
+
+        private static string NormalizeQuotes(string json)
+        {
+            var result = new StringBuilder(json.Length);
+            var quote = '\0';
+
+            for (var i = 0; i < json.Length; i++)
+            {
+                var character = json[i];
+
+                if (quote == '\0')
+                {
+                    if (character is '\'' or '"')
+                    {
+                        quote = character;
+                        result.Append('"');
+                    }
+                    else if (character == '/' && i + 1 < json.Length && json[i + 1] is '/' or '*')
+                    {
+                        // Preserve comments so apostrophes inside them are not treated as quotes.
+                        var end = json[i + 1] == '/'
+                            ? json.IndexOfAny(['\r', '\n'], i + 2)
+                            : json.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                        var length = end < 0 ? json.Length - i : end - i + (json[i + 1] == '*' ? 2 : 0);
+                        result.Append(json, i, length);
+                        i += length - 1;
+                    }
+                    else
+                    {
+                        result.Append(character);
+                    }
+                }
+                else if (character == '\\' && i + 1 < json.Length)
+                {
+                    var escaped = json[++i];
+                    if (quote == '\'' && escaped == '\'')
+                    {
+                        result.Append('\'');
+                    }
+                    else
+                    {
+                        result.Append('\\').Append(escaped);
+                    }
+                }
+                else if (character == quote)
+                {
+                    result.Append('"');
+                    quote = '\0';
+                }
+                else if (quote == '\'' && character == '"')
+                {
+                    result.Append("\\\"");
+                }
+                else
+                {
+                    result.Append(character);
+                }
+            }
+
+            if (quote != '\0')
+            {
+                throw new JsonException("Unterminated quoted string.");
+            }
+
+            return result.ToString();
         }
     }
 }
