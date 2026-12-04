@@ -61,16 +61,22 @@ RUN apt-get update \
         python-is-python3 python3-dev python3-setuptools
 
 ENV DEBIAN_FRONTEND=noninteractive
-# Install matching OpenSSL debug symbols from the Ubuntu repositories.
+# Debug symbols can lag behind security updates, so failure to install them is non-fatal.
 # ddebs redirects HTTPS to HTTP; signed-by still verifies the repository signatures.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ubuntu-dbgsym-keyring \
-    && echo 'deb [signed-by=/usr/share/keyrings/ubuntu-dbgsym-keyring.gpg] http://ddebs.ubuntu.com resolute main restricted universe multiverse' > /etc/apt/sources.list.d/ddebs.list \
-    && echo 'deb [signed-by=/usr/share/keyrings/ubuntu-dbgsym-keyring.gpg] http://ddebs.ubuntu.com resolute-updates main restricted universe multiverse' >> /etc/apt/sources.list.d/ddebs.list
-
-RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        openssl libssl-dev openssl-dbgsym libssl3t64-dbgsym \
+        openssl libssl-dev \
+    && if \
+        apt-get install -y --no-install-recommends ubuntu-dbgsym-keyring \
+        && echo 'deb [signed-by=/usr/share/keyrings/ubuntu-dbgsym-keyring.gpg] http://ddebs.ubuntu.com resolute main restricted universe multiverse' > /etc/apt/sources.list.d/ddebs.list \
+        && echo 'deb [signed-by=/usr/share/keyrings/ubuntu-dbgsym-keyring.gpg] http://ddebs.ubuntu.com resolute-updates main restricted universe multiverse' >> /etc/apt/sources.list.d/ddebs.list \
+        && apt-get update \
+        && apt-get install -y --no-install-recommends openssl-dbgsym libssl3t64-dbgsym; \
+    then \
+        echo "OpenSSL debug symbols installed."; \
+    else \
+        echo "Warning: OpenSSL debug symbols could not be installed; continuing without them."; \
+    fi \
     && openssl version
 
 # Configure OpenSSL for FIPS-compliant cipher suites if $ENABLE_FIPS_MODE
