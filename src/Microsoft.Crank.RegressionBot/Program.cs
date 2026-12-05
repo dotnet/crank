@@ -524,6 +524,11 @@ namespace Microsoft.Crank.RegressionBot
 
         private static JsonNode GetPropertyValueIgnoreCase(JsonObject source, string name)
         {
+            if (source.TryGetPropertyValue(name, out var value))
+            {
+                return value;
+            }
+
             var propertyName = source.Select(x => x.Key).FirstOrDefault(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
             return propertyName == null ? null : source[propertyName];
         }

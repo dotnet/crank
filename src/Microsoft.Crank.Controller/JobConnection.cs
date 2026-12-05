@@ -27,6 +27,7 @@ namespace Microsoft.Crank.Controller
         {
             PropertyNameCaseInsensitive = true,
             PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
             Converters = { new ObjectJsonConverter() }
         };
         private static readonly JsonDocumentOptions JsonParseOptions = new()

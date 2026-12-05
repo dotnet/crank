@@ -58,6 +58,8 @@ namespace Microsoft.Crank.Agent
         {
             PropertyNameCaseInsensitive = true,
             PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            IncludeFields = true,
             Converters = { new ObjectJsonConverter() }
         };
         private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
@@ -275,7 +277,11 @@ namespace Microsoft.Crank.Agent
 
         public void ConfigureServices(IServiceCollection services)
         {
-            services.AddControllersWithViews().AddJsonOptions(options => options.JsonSerializerOptions.PropertyNameCaseInsensitive = true);
+            services.AddControllersWithViews().AddJsonOptions(options =>
+            {
+                options.JsonSerializerOptions.PropertyNameCaseInsensitive = true;
+                options.JsonSerializerOptions.NumberHandling |= JsonNumberHandling.AllowNamedFloatingPointLiterals;
+            });
             services.AddSingleton(_jobs);
             services.AddSerilog();
         }

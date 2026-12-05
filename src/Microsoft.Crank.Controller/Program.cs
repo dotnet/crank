@@ -101,8 +101,9 @@ namespace Microsoft.Crank.Controller
         {
             PropertyNameCaseInsensitive = true,
             PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
-            NumberHandling = JsonNumberHandling.AllowReadingFromString,
-            Converters = { new ObjectJsonConverter(), new BooleanJsonConverter() }
+            NumberHandling = JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            IncludeFields = true,
+            Converters = { new ObjectJsonConverter(), new BooleanJsonConverter(), new StringJsonConverter() }
         };
         private static readonly JsonDocumentOptions JsonParseOptions = new()
         {
@@ -113,7 +114,8 @@ namespace Microsoft.Crank.Controller
         private static readonly JsonSerializerOptions CamelCaseIndentedJsonOptions = new(JsonOptions)
         {
             WriteIndented = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = JsonNamingPolicy.CamelCase
         };
 
         private static CommandOption<ValueTuple<string, JsonNode>>
@@ -2595,6 +2597,11 @@ namespace Microsoft.Crank.Controller
 
         private static JsonNode GetPropertyValueIgnoreCase(JsonObject source, string name)
         {
+            if (source.TryGetPropertyValue(name, out var value))
+            {
+                return value;
+            }
+
             var propertyName = source.Select(x => x.Key).FirstOrDefault(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
             return propertyName == null ? null : source[propertyName];
         }

@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Azure.Core;
 using Microsoft.Crank.Models;
@@ -18,7 +19,12 @@ namespace Microsoft.Crank.Controller.Serializers
     public class JobSerializer
     {
         private static readonly string[] AzureSqlScopes = ["https://database.windows.net/.default"];
-        private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+        };
 
         public static Task WriteJobResultsToSqlAsync(
             JobResults jobResults, 
