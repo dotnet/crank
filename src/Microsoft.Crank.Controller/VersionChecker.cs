@@ -7,8 +7,8 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
 using NuGet.Versioning;
 
 namespace Microsoft.Crank.Controller
@@ -38,9 +38,9 @@ namespace Microsoft.Crank.Controller
                 if (DateTime.UtcNow - new FileInfo(versionFilename).LastWriteTimeUtc > CacheTimeout)
                 {
                     var content = await client.GetStringAsync(PackageVersionUrl);
-                    var document = JObject.Parse(content);
-                    var versions = (JArray)document["versions"];
-                    latest = versions.Select(x => new NuGetVersion(x.ToString())).Max();
+                    using var document = JsonDocument.Parse(content);
+                    var versions = document.RootElement.GetProperty("versions");
+                    latest = versions.EnumerateArray().Select(x => new NuGetVersion(x.GetString())).Max();
 
                     File.WriteAllText(versionFilename, latest.ToNormalizedString());
                 }

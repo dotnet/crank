@@ -1,4 +1,7 @@
+using System;
 using Microsoft.Crank.Models;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Xunit;
 
 namespace Microsoft.Crank.UnitTests
@@ -45,7 +48,7 @@ namespace Microsoft.Crank.UnitTests
                 ""DotNetTraceProviders"": ""cpu-sampling""
             }";
 
-            var job = Newtonsoft.Json.JsonConvert.DeserializeObject<Job>(legacyPayload);
+            var job = JsonSerializer.Deserialize<Job>(legacyPayload);
 
             Assert.NotNull(job);
             Assert.True(job.DotNetTrace);
@@ -70,7 +73,7 @@ namespace Microsoft.Crank.UnitTests
                 ""DotNetTraceRequestRundown"": false
             }";
 
-            var job = Newtonsoft.Json.JsonConvert.DeserializeObject<Job>(prAPayload);
+            var job = JsonSerializer.Deserialize<Job>(prAPayload);
 
             Assert.NotNull(job);
             Assert.Equal(512, job.DotNetTraceBufferSizeMB);
@@ -78,6 +81,79 @@ namespace Microsoft.Crank.UnitTests
             // PR B knobs default to today's behavior: in-process mode, per-mode timeout.
             Assert.Equal("default", job.DotNetTraceCollectMode);
             Assert.Equal(0, job.DotNetTraceStopTimeoutSec);
+        }
+
+        [Fact]
+        public void Deserialize_PopulatesExistingCollectionsAndLegacyArgumentProperties()
+        {
+            const string payload = """
+                {
+                    "dotnetTrace": true,
+                    "endpoints": ["/health"],
+                    "options": {
+                        "downloadFiles": ["result.json"]
+                    },
+                    "OutputFiles": ["output.txt"]
+                }
+                """;
+
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate
+            };
+            var job = JsonSerializer.Deserialize<Job>(payload, options);
+
+            Assert.True(job.DotNetTrace);
+            Assert.Equal(["/health"], job.Endpoints);
+            Assert.Equal(["result.json"], job.Options.DownloadFiles);
+            Assert.Equal(["output.txt"], job.OutputFilesArgument);
+            Assert.Equal(1, JsonSerializer.Serialize(job).Split("\"OutputFiles\"", StringSplitOptions.None).Length - 1);
+        }
+
+        [Fact]
+        public void Deserialize_PopulatesJobStatisticsFields()
+        {
+            const string payload = """
+                {
+                    "Metadata": [{ "Name": "rps", "Aggregate": "Avg" }],
+                    "Measurements": [{ "Name": "rps", "Value": 42.5 }]
+                }
+                """;
+            var statistics = JsonSerializer.Deserialize<JobStatistics>(payload, new JsonSerializerOptions
+            {
+                Converters = { new ObjectJsonConverter() }
+            });
+
+            Assert.Equal("rps", Assert.Single(statistics.Metadata).Name);
+            Assert.Equal(42.5, Assert.IsType<double>(Assert.Single(statistics.Measurements).Value));
+        }
+
+        [Fact]
+        public void Deserialize_ConvertsObjectValuesToNativeScalars()
+        {
+            const string payload = """
+                {
+                    "jobs": {
+                        "load": {
+                            "results": {
+                                "requestsPerSecond": 42.5,
+                                "isWarm": true
+                            }
+                        }
+                    }
+                }
+                """;
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                Converters = { new ObjectJsonConverter() }
+            };
+
+            var results = JsonSerializer.Deserialize<JobResults>(payload, options);
+
+            Assert.Equal(42.5, Assert.IsType<double>(results.Jobs["load"].Results["requestsPerSecond"]));
+            Assert.True(Assert.IsType<bool>(results.Jobs["load"].Results["isWarm"]));
         }
 
         [Fact]
@@ -94,8 +170,8 @@ namespace Microsoft.Crank.UnitTests
                 DotNetTraceStopTimeoutSec = 240,
             };
 
-            var json = Newtonsoft.Json.JsonConvert.SerializeObject(original);
-            var roundTripped = Newtonsoft.Json.JsonConvert.DeserializeObject<Job>(json);
+            var json = JsonSerializer.Serialize(original);
+            var roundTripped = JsonSerializer.Deserialize<Job>(json);
 
             Assert.Equal(512, roundTripped.DotNetTraceBufferSizeMB);
             Assert.False(roundTripped.DotNetTraceRequestRundown);

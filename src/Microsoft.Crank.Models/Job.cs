@@ -6,12 +6,12 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Microsoft.Crank.Models
 {
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public class Job
     {
         public const string DefaultProfileType = "dotnet-trace";
@@ -44,12 +44,12 @@ namespace Microsoft.Crank.Models
 
         public string HardwareVersion { get; set; }
 
-        [JsonConverter(typeof(StringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
         public OperatingSystem? OperatingSystem { get; set; }
 
         public string Service { get; set; }
 
-        [JsonConverter(typeof(StringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
         public Scheme Scheme { get; set; }
         public int Port { get; set; } = 5000;
         public string Path { get; set; } = "/";
@@ -77,7 +77,8 @@ namespace Microsoft.Crank.Models
         public long PublishedSize { get; set; }
 
         [Obsolete("Source should be stored in Sources dictionary instead")]
-        [JsonProperty(Order = 999, ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        [JsonPropertyOrder(999)]
+        [JsonObjectCreationHandling(JsonObjectCreationHandling.Replace)]
         // Getter and Setter is implemented for backwards compatibility with older configs and agents
         public Source Source
         {
@@ -160,14 +161,14 @@ namespace Microsoft.Crank.Models
         public string Arguments { get; set; }
         public bool NoArguments { get; set; } = true;
 
-        [JsonConverter(typeof(StringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
         public JobState State { get; set; }
 
         public int? ExitCode { get; set; }
 
         public string Url { get; set; }
 
-        [JsonConverter(typeof(StringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
         public WebHost WebHost { get; set; } = WebHost.KestrelSockets;
 
         public bool UseRuntimeStore { get; set; }
@@ -213,6 +214,7 @@ namespace Microsoft.Crank.Models
 
         // Dump
         public bool DumpProcess { get; set; }
+        [JsonConverter(typeof(JsonStringEnumConverter))]
         public DumpTypeOption DumpType { get; set; } = DumpTypeOption.Mini;
         public string DumpFile { get; set; }
 
@@ -286,30 +288,54 @@ namespace Microsoft.Crank.Models
         [JsonIgnore]
         public string[] OutputFilesArgument { get; set; } = Array.Empty<string>();
 
-        [JsonProperty("OutputFiles")]
-        private string[] OutputFilesArgumentSetter { set { OutputFilesArgument = value; } }
+        [JsonInclude]
+        [JsonPropertyName("OutputFiles")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        private string[] OutputFilesArgumentSetter
+        {
+            get => null;
+            set => OutputFilesArgument = value;
+        }
 
         [JsonIgnore]
         public string[] OutputArchivesArgument { get; set; } = Array.Empty<string>();
 
-        [JsonProperty("OutputArchives")]
-        private string[] OutputArchivesArgumentSetter { set { OutputArchivesArgument = value; } }
+        [JsonInclude]
+        [JsonPropertyName("OutputArchives")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        private string[] OutputArchivesArgumentSetter
+        {
+            get => null;
+            set => OutputArchivesArgument = value;
+        }
 
         [JsonIgnore]
         public string[] BuildFilesArgument { get; set; } = Array.Empty<string>();
 
-        [JsonProperty("BuildFiles")]
-        private string[] BuildFilesArgumentSetter { set { BuildFilesArgument = value; } }
+        [JsonInclude]
+        [JsonPropertyName("BuildFiles")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        private string[] BuildFilesArgumentSetter
+        {
+            get => null;
+            set => BuildFilesArgument = value;
+        }
 
         [JsonIgnore]
         public string[] BuildArchivesArgument { get; set; } = Array.Empty<string>();
 
-        [JsonProperty("BuildArchives")]
-        private string[] BuildArchivesArgumentSetter { set { BuildArchivesArgument = value; } }
+        [JsonInclude]
+        [JsonPropertyName("BuildArchives")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        private string[] BuildArchivesArgumentSetter
+        {
+            get => null;
+            set => BuildArchivesArgument = value;
+        }
 
         public List<string> Endpoints { get; } = [];
 
-        public JObject Variables { get; set; }
+        public JsonObject Variables { get; set; }
 
         public bool WaitForExit { get; set; }
         /// <summary>
@@ -463,6 +489,7 @@ namespace Microsoft.Crank.Models
     /// Represents a set of properties that configure some behaviors on the driver.
     /// These options are not sent to the server.
     /// </summary>
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public class Options
     {
         public bool DisplayOutput { get; set; }

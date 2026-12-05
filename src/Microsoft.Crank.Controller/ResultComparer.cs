@@ -7,13 +7,21 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Crank.Models;
-using Newtonsoft.Json;
 
 namespace Microsoft.Crank.Controller
 {
     public class ResultComparer
     {
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+            Converters = { new ObjectJsonConverter() }
+        };
+
         public static int Compare(
             IEnumerable<string> filenames,
             JobResults jobResults = null,
@@ -30,7 +38,7 @@ namespace Microsoft.Crank.Controller
             }
 
             var executionResults = filenames
-                .Select(filename => JsonConvert.DeserializeObject<ExecutionResult>(File.ReadAllText(filename)))
+                .Select(filename => JsonSerializer.Deserialize<ExecutionResult>(File.ReadAllText(filename), JsonOptions))
                 .Select(executionResult => executionResult)
                 .ToList();
 

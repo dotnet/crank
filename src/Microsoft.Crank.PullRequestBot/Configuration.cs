@@ -4,10 +4,11 @@
 
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Serialization;
 
 namespace Microsoft.Crank.PullRequestBot
 {
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public class Configuration
     {
         public string Defaults { get; set; }
@@ -23,6 +24,7 @@ namespace Microsoft.Crank.PullRequestBot
         public string Arguments { get; set; }
     }
 
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public class Benchmark
     {
         public string Description { get; set; }

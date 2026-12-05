@@ -11,6 +11,9 @@ using System.IO.Hashing;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -26,9 +29,6 @@ using Microsoft.Azure.Relay;
 using Microsoft.Crank.Controller.Serializers;
 using Microsoft.Crank.Models;
 using Microsoft.Crank.Models.Security;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 using YamlDotNet.Serialization;
 
 namespace Microsoft.Crank.Controller
@@ -97,7 +97,28 @@ namespace Microsoft.Crank.Controller
             _managedIdentityClientId
             ;
 
-        private static CommandOption<ValueTuple<string, JToken>>
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            IncludeFields = true,
+            Converters = { new ObjectJsonConverter(), new BooleanJsonConverter(), new StringJsonConverter() }
+        };
+        private static readonly JsonDocumentOptions JsonParseOptions = new()
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        };
+        private static readonly JsonSerializerOptions IndentedJsonOptions = new(JsonOptions) { WriteIndented = true };
+        private static readonly JsonSerializerOptions CamelCaseIndentedJsonOptions = new(JsonOptions)
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = JsonNamingPolicy.CamelCase
+        };
+
+        private static CommandOption<ValueTuple<string, JsonNode>>
             _variableJsonOption;
 
         // The dynamic arguments that will alter the configurations
@@ -124,9 +145,9 @@ namespace Microsoft.Crank.Controller
 
             _httpClient = new HttpClient(_httpClientHandler);
 
-            TemplateOptions.Default.MemberAccessStrategy.Register<JObject, object>((obj, name) => obj[name]);
-            TemplateOptions.Default.ValueConverters.Add(x => x is JObject o ? new ObjectValue(o) : null);
-            TemplateOptions.Default.ValueConverters.Add(x => x is JValue v ? v.Value : null);
+            TemplateOptions.Default.MemberAccessStrategy.Register<JsonObject, object>((obj, name) => GetPropertyValueIgnoreCase(obj, name));
+            TemplateOptions.Default.ValueConverters.Add(x => x is JsonObject o ? new ObjectValue(o) : null);
+            TemplateOptions.Default.ValueConverters.Add(x => x is JsonValue v ? GetJsonValue(v) : null);
             TemplateOptions.Default.ValueConverters.Add(x => x is DateTime v ? new ObjectValue(v) : null);
         }
 
@@ -174,7 +195,7 @@ namespace Microsoft.Crank.Controller
             _csvOption = app.Option("--csv", "Saves the results as csv in the specified file.", CommandOptionType.SingleValue);
             _compareOption = app.Option("--compare", "An optional filename to compare the results to. Can be used multiple times.", CommandOptionType.MultipleValue);
             _variableOption = app.Option("--variable", "Variable", CommandOptionType.MultipleValue);
-            _variableJsonOption = app.Option<ValueTuple<string, JToken>>("--variable-json", "Typed Variable", CommandOptionType.MultipleValue);
+            _variableJsonOption = app.Option<ValueTuple<string, JsonNode>>("--variable-json", "Typed Variable", CommandOptionType.MultipleValue);
             _sqlConnectionStringOption = app.Option("--sql",
                 "Connection string or environment variable name of the SQL Server Database to store results in.", CommandOptionType.SingleValue);
             _sqlTableOption = app.Option("--table",
@@ -528,7 +549,7 @@ namespace Microsoft.Crank.Controller
 
                 var scenarioName = _scenarioOption.Value();
 
-                var variables = new JObject();
+                var variables = new JsonObject();
 
                 foreach (var variable in _variableOption.Values)
                 {
@@ -646,7 +667,7 @@ namespace Microsoft.Crank.Controller
 
                 if (_debugOption.HasValue())
                 {
-                    File.WriteAllText(_debugOption.Value(), JsonConvert.SerializeObject(configuration, Formatting.Indented));
+                    File.WriteAllText(_debugOption.Value(), JsonSerializer.Serialize(configuration, IndentedJsonOptions));
                     Console.WriteLine($"Configuration saved in file {Path.GetFullPath(_debugOption.Value())}");
                     return 0;
                 }
@@ -1206,7 +1227,7 @@ namespace Microsoft.Crank.Controller
                             Directory.CreateDirectory(directory);
                         }
 
-                        await File.WriteAllTextAsync(filename, JsonConvert.SerializeObject(executionResults.First(), Formatting.Indented, new JsonSerializerSettings { ContractResolver = new CamelCasePropertyNamesContractResolver() }));
+                        await File.WriteAllTextAsync(filename, JsonSerializer.Serialize(executionResults.First(), CamelCaseIndentedJsonOptions));
 
                         Log.Write("", notime: true);
                         Log.Write($"Results saved in '{new FileInfo(filename).FullName}'", notime: true);
@@ -1487,11 +1508,12 @@ namespace Microsoft.Crank.Controller
                     Directory.CreateDirectory(directory);
                 }
 
-                var j = new JObject();
+                var json = new JsonObject
+                {
+                    ["Benchmarks"] = new JsonArray(benchmarks.Select(x => JsonSerializer.SerializeToNode(x)).ToArray())
+                };
 
-                j.Add("Benchmarks", new JArray(benchmarks));
-
-                await File.WriteAllTextAsync(filename, j.ToString(Formatting.Indented));
+                await File.WriteAllTextAsync(filename, json.ToJsonString(IndentedJsonOptions));
 
                 Log.Write("", notime: true);
                 Log.Write($"Results saved in '{new FileInfo(filename).FullName}'", notime: true);
@@ -1520,12 +1542,12 @@ namespace Microsoft.Crank.Controller
                 jobResults.Jobs[jobName].Results["benchmarks"] = benchmark;
 
                 // "Micro.Md5VsSha256.Sha256(N: 100)"
-                var fullName = benchmark.Property("FullName").Value.ToString();
+                var fullName = benchmark["FullName"].ToString();
 
                 // Assign parameters as properties
 
                 // N=100;M=5
-                var parameters = benchmark.Property("Parameters").Value.ToString();
+                var parameters = benchmark["Parameters"].ToString();
 
                 foreach (var parameter in parameters.Split(';', StringSplitOptions.RemoveEmptyEntries))
                 {
@@ -1680,7 +1702,7 @@ namespace Microsoft.Crank.Controller
                             filename = filenameWithoutExtension + "-" + index++ + Path.GetExtension(filename);
                         } while (File.Exists(filename));
 
-                        await File.WriteAllTextAsync(filename, JsonConvert.SerializeObject(jobResults, Formatting.Indented, new JsonSerializerSettings { ContractResolver = new CamelCasePropertyNamesContractResolver() }));
+                        await File.WriteAllTextAsync(filename, JsonSerializer.Serialize(jobResults, CamelCaseIndentedJsonOptions));
 
                         Log.Write("", notime: true);
                         Log.Write($"Results saved in '{new FileInfo(filename).FullName}'", notime: true);
@@ -1726,20 +1748,18 @@ namespace Microsoft.Crank.Controller
             return executionResults;
         }
 
-        public static JObject MergeVariables(params object[] variableObjects)
+        public static JsonObject MergeVariables(params object[] variableObjects)
         {
-            var mergeOptions = new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace, MergeNullValueHandling = MergeNullValueHandling.Merge };
-
-            var result = new JObject();
+            var result = new JsonObject();
 
             foreach (var variableObject in variableObjects)
             {
-                if (variableObject == null || !(variableObject is JObject))
+                if (variableObject is not JsonObject objectValue)
                 {
                     continue;
                 }
 
-                result.Merge(JObject.FromObject(variableObject), mergeOptions);
+                MergeJsonObjects(result, objectValue, appendArrays: false);
             }
 
             return result;
@@ -1757,13 +1777,13 @@ namespace Microsoft.Crank.Controller
             string scenarioName,
             IEnumerable<string> customJobs,
             IEnumerable<KeyValuePair<string, string>> arguments,
-            JObject commandLineVariables,
+            JsonObject commandLineVariables,
             IEnumerable<string> profileNames,
             IEnumerable<string> scripts,
             int interval
             )
         {
-            JObject configuration = null;
+            JsonObject configuration = null;
 
             profileNames ??= Array.Empty<string>();
 
@@ -1778,9 +1798,7 @@ namespace Microsoft.Crank.Controller
 
                 if (configuration != null)
                 {
-                    var mergeOptions = new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace, MergeNullValueHandling = MergeNullValueHandling.Merge };
-
-                    configuration.Merge(localconfiguration);
+                    MergeJsonObjects(configuration, localconfiguration, appendArrays: true);
                 }
                 else
                 {
@@ -1788,8 +1806,8 @@ namespace Microsoft.Crank.Controller
                 }
             }
 
-            // Roundtrip the JObject such that it contains all the extra properties of the Configuration class that are not in the configuration file
-            var configurationInstance = configuration.ToObject<Configuration>();
+            // Roundtrip the JSON object such that it contains all the extra properties of the Configuration class that are not in the configuration file
+            var configurationInstance = configuration.Deserialize<Configuration>(JsonOptions);
 
             // After that point we only modify the concrete instance of Configuration
             if (!configurationInstance.Scenarios.ContainsKey(scenarioName))
@@ -1826,12 +1844,12 @@ namespace Microsoft.Crank.Controller
                         throw new ControllerException($"The job named `{jobName}` was not found for `{serviceName}`");
                     }
 
-                    var jobObject = JObject.FromObject(configurationInstance.Jobs[jobName]);
-                    var dependencyObject = (JObject)configuration["scenarios"][scenarioName][serviceName];
+                    var jobObject = JsonSerializer.SerializeToNode(configurationInstance.Jobs[jobName], JsonOptions).AsObject();
+                    var dependencyObject = configuration["scenarios"][scenarioName][serviceName].AsObject();
 
                     PatchObject(jobObject, dependencyObject);
 
-                    configurationInstance.Jobs[serviceName] = jobObject.ToObject<Job>();
+                    configurationInstance.Jobs[serviceName] = jobObject.Deserialize<Job>(JsonOptions);
                 }
             }
 
@@ -1853,8 +1871,8 @@ namespace Microsoft.Crank.Controller
                 job.Value.Service = job.Key;
             }
 
-            // After that point we only modify the JObject representation of Configuration
-            configuration = JObject.FromObject(configurationInstance);
+            // After that point we only modify the JSON object representation of Configuration
+            configuration = JsonSerializer.SerializeToNode(configurationInstance, JsonOptions).AsObject();
 
             // Apply the profiles to the configuration
             // 1- The default values of the profile is applied to all jobs
@@ -1862,7 +1880,7 @@ namespace Microsoft.Crank.Controller
 
             // Merge all requested profiles to have the information of all agents available in a single one
 
-            var profile = new JObject();
+            var profile = new JsonObject();
 
             foreach (var profileName in profileNames)
             {
@@ -1878,21 +1896,21 @@ namespace Microsoft.Crank.Controller
                     throw new ControllerException($"Could not find a profile named '{profileName}'. Possible values: '{availableProfiles}'");
                 }
 
-                var localProfile = (JObject)configuration["Profiles"][profileName];
+                var localProfile = configuration["Profiles"][profileName].AsObject();
                 PatchObject(profile, localProfile);
             }            
 
             // Patch all jobs with the profile's default values (Step 1)
 
-            var profileWithoutJob = (JObject)profile.DeepClone();
+            var profileWithoutJob = profile.DeepClone().AsObject();
             profileWithoutJob.Remove("jobs"); // remove both pascal and camel case properties
             profileWithoutJob.Remove("Jobs");
             profileWithoutJob.Remove("agents"); // 'jobs' was renamed 'agents' when name mapping was introduced
             profileWithoutJob.Remove("Agents");
 
-            foreach (JProperty jobProperty in configuration["Jobs"] ?? new JObject())
+            foreach (var jobProperty in configuration["Jobs"]?.AsObject() ?? new JsonObject())
             {
-                PatchObject((JObject)jobProperty.Value, profileWithoutJob);
+                PatchObject(jobProperty.Value.AsObject(), profileWithoutJob);
             }
 
             // Patch each specific job (Step 2)
@@ -1901,7 +1919,7 @@ namespace Microsoft.Crank.Controller
             {
                 var serviceName = serviceEntry.Key;
 
-                var service = configuration["Jobs"][serviceName] as JObject;
+                var service = configuration["Jobs"][serviceName] as JsonObject;
 
                 if (service == null)
                 {
@@ -1923,27 +1941,27 @@ namespace Microsoft.Crank.Controller
                     agentName = serviceName;
                 }
 
-                var agents = (profile["agents"] ?? profile["jobs"]) as JObject;
+                var agents = (profile["agents"] ?? profile["jobs"]) as JsonObject;
 
 
                 // Seek the definition for this profile and agent
-                var profileAgent = agents.Properties().FirstOrDefault(x =>
+                var profileAgent = agents.FirstOrDefault(x =>
                 {
-                    if (x.Name == agentName)
+                    if (x.Key == agentName)
                     {
                         return true;
                     }
 
-                    if (x.Value is JObject v
-                        && v.TryGetValue("aliases", out var aliases)
-                        && aliases is JArray aliasesArray
-                        && aliasesArray.Values().Select(a => a.Value<string>()).Contains(agentName))
+                    if (x.Value is JsonObject v
+                        && v.TryGetPropertyValue("aliases", out var aliases)
+                        && aliases is JsonArray aliasesArray
+                        && aliasesArray.Select(a => a?.GetValue<string>()).Contains(agentName))
                     {
                         return true;
                     }
 
                     return false;
-                })?.Value as JObject;
+                }).Value as JsonObject;
 
                 if (profileAgent == null)
                 {
@@ -1958,29 +1976,38 @@ namespace Microsoft.Crank.Controller
             {
                 // Initial node
                 var node = configuration["Jobs"];
+                JsonObject parent = null;
+                string propertyName = null;
 
                 var segments = argument.Key.Split('.');
 
                 foreach (var segment in segments)
                 {
-                    node = ((JObject)node).GetValue(segment, StringComparison.OrdinalIgnoreCase);
-
-                    if (node == null)
+                    if (node is not JsonObject objectNode)
                     {
                         throw new ControllerException($"Could not find part of the configuration path: '{argument}'");
                     }
+
+                    parent = objectNode;
+                    propertyName = parent.Select(x => x.Key).FirstOrDefault(x => x.Equals(segment, StringComparison.OrdinalIgnoreCase));
+
+                    if (propertyName == null)
+                    {
+                        throw new ControllerException($"Could not find part of the configuration path: '{argument}'");
+                    }
+
+                    node = parent[propertyName];
                 }
 
-                if (node is JArray jArray)
+                if (node is JsonArray jArray)
                 {
-                    jArray.Add(argument.Value);
+                    jArray.Add(JsonValue.Create(argument.Value));
                 }
-                else if (node is JValue jValue)
+                else if (node is null or JsonValue)
                 {
-                    // The value is automatically converted to the destination type
-                    jValue.Value = argument.Value;
+                    parent[propertyName] = JsonValue.Create(argument.Value);
                 }
-                else if (node is JObject jObject)
+                else if (node is JsonObject jObject)
                 {
                     // String to Object mapping -> try to parse as KEY=VALUE
                     var argumentSegments = argument.Value.ToString().Split('=', 2);
@@ -1999,7 +2026,7 @@ namespace Microsoft.Crank.Controller
             var rootVariables = configuration["Variables"];
             var rootCommands = configuration["Commands"];
 
-            foreach (JProperty property in configuration["Jobs"] ?? new JObject())
+            foreach (var property in configuration["Jobs"]?.AsObject() ?? new JsonObject())
             {
                 var job = property.Value;
 
@@ -2018,7 +2045,7 @@ namespace Microsoft.Crank.Controller
                 job["Variables"] = variables;
             }
 
-            var result = configuration.ToObject<Configuration>();
+            var result = configuration.Deserialize<Configuration>(JsonOptions);
 
             // Validates that the scripts defined in the command line exist
             foreach (var script in scripts)
@@ -2292,40 +2319,55 @@ namespace Microsoft.Crank.Controller
         {
             // Should returns a value which can be part of a file name
 
-            var keyDataStr = JsonConvert.SerializeObject(KeyData);
+            var keyDataStr = JsonSerializer.Serialize(KeyData, JsonOptions);
             var hashedKeyDataBytes = XxHash64.Hash(Encoding.UTF8.GetBytes(keyDataStr.ToString()));
             return Convert.ToHexString(hashedKeyDataBytes);
         }
 
-        private static void ApplyTemplates(JToken node, TemplateContext templateContext)
+        private static void ApplyTemplates(JsonNode node, TemplateContext templateContext)
         {
-            foreach (var token in node.Children())
+            if (node is JsonObject obj)
             {
-                if (token is JValue jValue)
+                foreach (var property in obj.ToArray())
                 {
-                    if (jValue.Type == JTokenType.String)
+                    if (property.Value is JsonValue value && value.TryGetValue<string>(out var template))
                     {
-                        var template = jValue.ToString();
-
                         if (template.Contains("{"))
                         {
                             if (FluidParser.TryParse(template, out var tree))
                             {
-                                jValue.Value = tree.Render(templateContext);
+                                obj[property.Key] = JsonValue.Create(tree.Render(templateContext));
                             }
                         }
                     }
+                    else if (property.Value != null)
+                    {
+                        ApplyTemplates(property.Value, templateContext);
+                    }
                 }
-                else
+            }
+            else if (node is JsonArray array)
+            {
+                for (var i = 0; i < array.Count; i++)
                 {
-                    ApplyTemplates(token, templateContext);
+                    if (array[i] is JsonValue value && value.TryGetValue<string>(out var template))
+                    {
+                        if (template.Contains("{") && FluidParser.TryParse(template, out var tree))
+                        {
+                            array[i] = JsonValue.Create(tree.Render(templateContext));
+                        }
+                    }
+                    else if (array[i] != null)
+                    {
+                        ApplyTemplates(array[i], templateContext);
+                    }
                 }
             }
         }
 
-        public static async Task<JObject> LoadConfigurationAsync(string configurationFilenameOrUrl)
+        public static async Task<JsonObject> LoadConfigurationAsync(string configurationFilenameOrUrl)
         {
-            JObject localconfiguration;
+            JsonObject localconfiguration;
 
             if (!string.IsNullOrWhiteSpace(configurationFilenameOrUrl))
             {
@@ -2377,7 +2419,7 @@ namespace Microsoft.Crank.Controller
                 switch (configurationExtension)
                 {
                     case ".json":
-                        localconfiguration = JObject.Parse(configurationContent);
+                        localconfiguration = JsonNode.Parse(configurationContent, documentOptions: JsonParseOptions).AsObject();
                         break;
 
                     case ".yml":
@@ -2395,7 +2437,7 @@ namespace Microsoft.Crank.Controller
 
                         var json = serializer.Serialize(yamlObject);
                         // Format json in case the schema validation fails and we need to render error line numbers
-                        localconfiguration = JObject.Parse(json);
+                        localconfiguration = JsonNode.Parse(json, documentOptions: JsonParseOptions).AsObject();
 
                         var schemaFilename = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "benchmarks.schema.json");
                         var schema = Json.Schema.JsonSchema.FromFile(schemaFilename, new Json.Schema.BuildOptions { SchemaRegistry = new Json.Schema.SchemaRegistry() });
@@ -2405,10 +2447,18 @@ namespace Microsoft.Crank.Controller
                         if (!validationResults.IsValid)
                         {
                             // Create a json debug file with the schema
-                            localconfiguration.AddFirst(new JProperty("$schema", "https://raw.githubusercontent.com/dotnet/crank/main/src/Microsoft.Crank.Controller/benchmarks.schema.json"));
+                            var debugConfiguration = new JsonObject
+                            {
+                                ["$schema"] = "https://raw.githubusercontent.com/dotnet/crank/main/src/Microsoft.Crank.Controller/benchmarks.schema.json"
+                            };
+                            foreach (var property in localconfiguration)
+                            {
+                                debugConfiguration[property.Key] = property.Value?.DeepClone();
+                            }
+                            localconfiguration = debugConfiguration;
 
                             var debugFilename = Path.Combine(Path.GetTempPath(), "crank-debug.json");
-                            File.WriteAllText(debugFilename, localconfiguration.ToString(Formatting.Indented));
+                            File.WriteAllText(debugFilename, localconfiguration.ToJsonString(IndentedJsonOptions));
 
                             var errorBuilder = new StringBuilder();
 
@@ -2433,19 +2483,19 @@ namespace Microsoft.Crank.Controller
                 // Resolves local paths
                 if (!configurationFilenameOrUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase) && localconfiguration.ContainsKey("jobs"))
                 {
-                    foreach (JProperty job in localconfiguration["jobs"])
+                    foreach (var job in localconfiguration["jobs"].AsObject())
                     {
-                        var jobObject = (JObject)job.Value;
+                        var jobObject = job.Value.AsObject();
                         if (jobObject.ContainsKey("source"))
                         {
-                            PatchLocalFolderInSource(configurationFilenameOrUrl, (JObject)jobObject["source"]);
+                            PatchLocalFolderInSource(configurationFilenameOrUrl, jobObject["source"].AsObject());
                         }
 
                         if (jobObject.ContainsKey("sources"))
                         {
-                            foreach (JProperty source in jobObject["sources"])
+                            foreach (var source in jobObject["sources"].AsObject())
                             {
-                                PatchLocalFolderInSource(configurationFilenameOrUrl, (JObject)source.Value);
+                                PatchLocalFolderInSource(configurationFilenameOrUrl, source.Value.AsObject());
                             }
                         }
                     }
@@ -2454,26 +2504,24 @@ namespace Microsoft.Crank.Controller
                 // Process imports
                 if (localconfiguration.ContainsKey("imports"))
                 {
-                    var mergeOptions = new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace, MergeNullValueHandling = MergeNullValueHandling.Merge };
-
                     // start from a clear document
-                    var result = new JObject();
+                    var result = new JsonObject();
 
                     // merge each import
-                    foreach (JValue import in (JArray)localconfiguration.GetValue("imports"))
+                    foreach (var import in localconfiguration["imports"].AsArray())
                     {
-                        var importFilenameOrUrl = import.ToString();
+                        var importFilenameOrUrl = import?.GetValue<string>();
 
                         var importedConfiguration = await LoadConfigurationAsync(importFilenameOrUrl);
 
                         if (importedConfiguration != null)
                         {
-                            result.Merge(importedConfiguration, mergeOptions);
+                            MergeJsonObjects(result, importedConfiguration, appendArrays: false);
                         }
                     }
 
                     // merge local configuration last to win over imports
-                    result.Merge(localconfiguration, mergeOptions);
+                    MergeJsonObjects(result, localconfiguration, appendArrays: false);
                     localconfiguration = result;
                 }
 
@@ -2487,7 +2535,7 @@ namespace Microsoft.Crank.Controller
             }
         }
 
-        private static void PatchLocalFolderInSource(string configurationFilenameOrUrl, JObject source)
+        private static void PatchLocalFolderInSource(string configurationFilenameOrUrl, JsonObject source)
         {
             if (source.ContainsKey("localFolder"))
             {
@@ -2504,44 +2552,104 @@ namespace Microsoft.Crank.Controller
         }
 
         /// <summary>
-        /// Merges a JObject into another one.
+        /// Merges a JSON object into another one.
         /// </summary>
-        public static void PatchObject(JObject source, JObject patch)
+        public static void PatchObject(JsonObject source, JsonObject patch)
         {
             foreach (var patchProperty in patch)
             {
-                var sourceProperty = source.Properties().Where(x => x.Name.Equals(patchProperty.Key, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
+                var sourcePropertyName = source.Select(x => x.Key).FirstOrDefault(x => x.Equals(patchProperty.Key, StringComparison.OrdinalIgnoreCase));
 
                 // The property to patch exists
-                if (sourceProperty != null)
+                if (sourcePropertyName != null)
                 {
                     // if it's an object, patch it recursively
-                    if (sourceProperty.Value.Type == JTokenType.Object)
+                    if (source[sourcePropertyName] is JsonObject sourceObject)
                     {
-                        if (patchProperty.Value.Type == JTokenType.Object)
+                        if (patchProperty.Value is JsonObject patchObject)
                         {
-                            // JObject to JObject mapping
-                            PatchObject((JObject)sourceProperty.Value, (JObject)patchProperty.Value);
+                            // JSON object to JSON object mapping
+                            PatchObject(sourceObject, patchObject);
                         }
                     }
-                    else if (sourceProperty.Value.Type == JTokenType.Array)
+                    else if (source[sourcePropertyName] is JsonArray sourceArray)
                     {
-                        if (patchProperty.Value.Type == JTokenType.Array)
+                        if (patchProperty.Value is JsonArray patchArray)
                         {
-                            foreach (var value in (JArray)patchProperty.Value)
+                            foreach (var value in patchArray)
                             {
-                                ((JArray)sourceProperty.Value).Add(value.DeepClone());
+                                sourceArray.Add(value?.DeepClone());
                             }
                         }
                     }
                     else
                     {
-                        sourceProperty.Value = patchProperty.Value;
+                        source[sourcePropertyName] = patchProperty.Value?.DeepClone();
+                    }
+                }
+
+                else
+                {
+                    source.Add(patchProperty.Key, patchProperty.Value?.DeepClone());
+                }
+            }
+        }
+
+        private static JsonNode GetPropertyValueIgnoreCase(JsonObject source, string name)
+        {
+            if (source.TryGetPropertyValue(name, out var value))
+            {
+                return value;
+            }
+
+            var propertyName = source.Select(x => x.Key).FirstOrDefault(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return propertyName == null ? null : source[propertyName];
+        }
+
+        private static object GetJsonValue(JsonValue value)
+        {
+            using var document = JsonDocument.Parse(value.ToJsonString());
+            var element = document.RootElement;
+
+            return element.ValueKind switch
+            {
+                JsonValueKind.String => element.GetString(),
+                JsonValueKind.Number when element.TryGetInt64(out var number) => number,
+                JsonValueKind.Number => element.GetDouble(),
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null
+            };
+        }
+
+        private static void MergeJsonObjects(JsonObject target, JsonObject patch, bool appendArrays)
+        {
+            foreach (var property in patch)
+            {
+                var targetName = target.ContainsKey(property.Key) ? property.Key : null;
+
+                if (targetName == null)
+                {
+                    target[property.Key] = property.Value?.DeepClone();
+                }
+                else if (appendArrays && property.Value == null)
+                {
+                    continue;
+                }
+                else if (target[targetName] is JsonObject targetObject && property.Value is JsonObject patchObject)
+                {
+                    MergeJsonObjects(targetObject, patchObject, appendArrays);
+                }
+                else if (appendArrays && target[targetName] is JsonArray targetArray && property.Value is JsonArray patchArray)
+                {
+                    foreach (var item in patchArray)
+                    {
+                        targetArray.Add(item?.DeepClone());
                     }
                 }
                 else
                 {
-                    source.Add(patchProperty.Key, patchProperty.Value.DeepClone());
+                    target[targetName] = property.Value?.DeepClone();
                 }
             }
         }
@@ -2620,7 +2728,7 @@ namespace Microsoft.Crank.Controller
                     {
                         foreach (var measurement in measurements[metadata.Name])
                         {
-                            measurement.Value = JsonConvert.DeserializeObject(measurement.Value.ToString());
+                            measurement.Value = JsonNode.Parse(measurement.Value.ToString(), documentOptions: JsonParseOptions);
                         }
 
                         metadata.Format = "object";
