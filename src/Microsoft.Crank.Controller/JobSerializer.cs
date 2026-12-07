@@ -6,19 +6,25 @@ using System;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Azure.Core;
 using Microsoft.Crank.Models;
 using Microsoft.Crank.Models.Security;
 using Microsoft.Data.SqlClient;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
 
 namespace Microsoft.Crank.Controller.Serializers
 {
     public class JobSerializer
     {
         private static readonly string[] AzureSqlScopes = ["https://database.windows.net/.default"];
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+        };
 
         public static Task WriteJobResultsToSqlAsync(
             JobResults jobResults, 
@@ -33,7 +39,7 @@ namespace Microsoft.Crank.Controller.Serializers
         {
             var utcNow = DateTime.UtcNow;
 
-            var document = JsonConvert.SerializeObject(jobResults, Formatting.None, new JsonSerializerSettings { ContractResolver = new CamelCasePropertyNamesContractResolver() });
+            var document = JsonSerializer.Serialize(jobResults, JsonOptions);
 
             var quotedTableName = new SqlCommandBuilder().QuoteIdentifier(unquotedIdentifier: tableName);
 
@@ -226,7 +232,7 @@ namespace Microsoft.Crank.Controller.Serializers
 
           using (var httpClient = new HttpClient())
           {
-              var item = JsonConvert.SerializeObject(result, Formatting.None, new JsonSerializerSettings { ContractResolver = new CamelCasePropertyNamesContractResolver() });
+              var item = JsonSerializer.Serialize(result, JsonOptions);
               HttpResponseMessage hrm = await httpClient.PostAsync(elasticSearchUrl+"/"+indexName.ToLower() + "/_doc/" + session, new StringContent(item.ToString(), Encoding.UTF8, "application/json"));
               if (!hrm.IsSuccessStatusCode)
               {

@@ -384,7 +384,13 @@ namespace Microsoft.Crank.IntegrationTests
 
             Assert.True(File.Exists(outputJsonFile));
 
-            var res = Newtonsoft.Json.JsonConvert.DeserializeObject<Controller.ExecutionResult>(File.ReadAllText(outputJsonFile));
+            var res = System.Text.Json.JsonSerializer.Deserialize<Controller.ExecutionResult>(
+                File.ReadAllText(outputJsonFile),
+                new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true,
+                    Converters = { new Microsoft.Crank.Models.ObjectJsonConverter() }
+                });
 
             Assert.True(res.JobResults.Jobs.TryGetValue("load", out var job));
             Assert.NotEmpty(job.Variables);

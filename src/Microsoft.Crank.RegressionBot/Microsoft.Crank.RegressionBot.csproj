@@ -22,6 +22,7 @@
     <PackageReference Include="System.Linq.Async" />
     <PackageReference Include="Fluid.Core" />
     <PackageReference Include="MessagePack" />
+    <PackageReference Include="Meziantou.Framework.JsonPath" />
   </ItemGroup>
 
   <ItemGroup>
