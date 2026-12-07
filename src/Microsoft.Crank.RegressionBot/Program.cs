@@ -9,15 +9,18 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text;
 using System.Threading.Tasks;
 using Fluid;
 using Fluid.Values;
 using MessagePack;
+using Meziantou.Framework.Json;
+using Microsoft.Crank.Models;
 using Microsoft.Crank.RegressionBot.Models;
 using Microsoft.Data.SqlClient;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Octokit;
 using YamlDotNet.Serialization;
 
@@ -31,6 +34,11 @@ namespace Microsoft.Crank.RegressionBot
 
         private static readonly MessagePackSerializerOptions UncompressedSerializationOptions = MessagePack.Resolvers.ContractlessStandardResolver.Options;
         private static readonly MessagePackSerializerOptions CompressedSerializationOptions = MessagePack.Resolvers.ContractlessStandardResolver.Options.WithCompression(MessagePackCompression.Lz4BlockArray);
+        private static readonly JsonDocumentOptions JsonParseOptions = new()
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        };
 
         static BotOptions _options;
         static IReadOnlyList<Issue> _recentIssues;
@@ -47,12 +55,12 @@ namespace Microsoft.Crank.RegressionBot
 
             _templateOptions.MemberAccessStrategy = UnsafeMemberAccessStrategy.Instance;
 
-            // When a property of a JObject value is accessed, try to look into its properties
-            _templateOptions.MemberAccessStrategy.Register<JObject, object>((source, name) => source[name]);
+            // When a property of a JSON object value is accessed, try to look into its properties
+            _templateOptions.MemberAccessStrategy.Register<JsonObject, object>((source, name) => GetPropertyValueIgnoreCase(source, name));
 
-            // Convert JToken to FluidValue
-            _templateOptions.ValueConverters.Add(x => x is JObject o ? new ObjectValue(o) : null);
-            _templateOptions.ValueConverters.Add(x => x is JValue v ? v.Value : null);
+            // Convert JSON nodes to Fluid values
+            _templateOptions.ValueConverters.Add(x => x is JsonObject o ? new ObjectValue(o) : null);
+            _templateOptions.ValueConverters.Add(x => x is JsonValue v ? GetJsonValue(v) : null);
         }
 
         static async Task<int> Main(string[] args)
@@ -236,7 +244,7 @@ namespace Microsoft.Crank.RegressionBot
                     {
                         if (_options.Verbose)
                         {
-                            Console.WriteLine(JsonConvert.SerializeObject(regressionSet, Formatting.None));
+                            Console.WriteLine(JsonSerializer.Serialize(regressionSet));
                         }
 
                         var skip = 0;
@@ -380,7 +388,7 @@ namespace Microsoft.Crank.RegressionBot
 
         public static async Task<Configuration> LoadConfigurationAsync(string configurationFilenameOrUrl)
         {
-            JObject localconfiguration = null;
+            JsonObject localconfiguration = null;
 
             if (!string.IsNullOrWhiteSpace(configurationFilenameOrUrl))
             {
@@ -428,7 +436,7 @@ namespace Microsoft.Crank.RegressionBot
                 switch (configurationExtension)
                 {
                     case ".json":
-                        localconfiguration = JObject.Parse(configurationContent);
+                        localconfiguration = JsonNode.Parse(configurationContent, documentOptions: JsonParseOptions).AsObject();
                         break;
 
                     case ".yml":
@@ -456,7 +464,7 @@ namespace Microsoft.Crank.RegressionBot
                         var json = serializer.Serialize(yamlObject);
                         
                         // Format json in case the schema validation fails and we need to render error line numbers
-                        localconfiguration = JObject.Parse(json);
+                        localconfiguration = JsonNode.Parse(json, documentOptions: JsonParseOptions).AsObject();
 
                         var schemaFilename = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "regressionbot.schema.json");
                         var schema = Json.Schema.JsonSchema.FromFile(schemaFilename, new Json.Schema.BuildOptions { SchemaRegistry = new Json.Schema.SchemaRegistry() });
@@ -467,10 +475,18 @@ namespace Microsoft.Crank.RegressionBot
                         if (!validationResults.IsValid)
                         {
                             // Create a json debug file with the schema
-                            localconfiguration.AddFirst(new JProperty("$schema", "https://raw.githubusercontent.com/dotnet/crank/main/src/Microsoft.Crank.RegressionBot/regressionbot.schema.json"));
+                            var debugConfiguration = new JsonObject
+                            {
+                                ["$schema"] = "https://raw.githubusercontent.com/dotnet/crank/main/src/Microsoft.Crank.RegressionBot/regressionbot.schema.json"
+                            };
+                            foreach (var property in localconfiguration)
+                            {
+                                debugConfiguration[property.Key] = property.Value?.DeepClone();
+                            }
+                            localconfiguration = debugConfiguration;
 
                             var debugFilename = Path.Combine(Path.GetTempPath(), "configuration.debug.json");
-                            File.WriteAllText(debugFilename, localconfiguration.ToString(Formatting.Indented));
+                            File.WriteAllText(debugFilename, localconfiguration.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
                             var errorBuilder = new StringBuilder();
 
@@ -492,12 +508,53 @@ namespace Microsoft.Crank.RegressionBot
                         throw new RegressionBotException($"Unsupported configuration format: {configurationExtension}");
                 }
 
-                return localconfiguration.ToObject<Configuration>();
+                return localconfiguration.Deserialize<Configuration>(new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true,
+                    PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+                    IncludeFields = true,
+                    Converters = { new ObjectJsonConverter(), new JsonStringEnumConverter() }
+                });
             }
             else
             {
                 throw new RegressionBotException($"Invalid file path or url: '{configurationFilenameOrUrl}'");
             }
+        }
+
+        private static JsonNode GetPropertyValueIgnoreCase(JsonObject source, string name)
+        {
+            if (source.TryGetPropertyValue(name, out var value))
+            {
+                return value;
+            }
+
+            var propertyName = source.Select(x => x.Key).FirstOrDefault(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return propertyName == null ? null : source[propertyName];
+        }
+
+        internal static JsonNode GetJsonPath(JsonNode root, string path)
+        {
+            var expression = path.StartsWith("$", StringComparison.Ordinal)
+                ? path
+                : path.StartsWith("[", StringComparison.Ordinal) ? "$" + path : "$." + path;
+            return JsonPath.Parse(expression).EvaluateValue(root);
+        }
+
+        private static object GetJsonValue(JsonValue value)
+        {
+            using var document = JsonDocument.Parse(value.ToJsonString());
+            var element = document.RootElement;
+
+            return element.ValueKind switch
+            {
+                JsonValueKind.String => element.GetString(),
+                JsonValueKind.Number when element.TryGetInt64(out var number) => number,
+                JsonValueKind.Number => element.GetDouble(),
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null
+            };
         }
 
         /// <summary>
@@ -616,9 +673,9 @@ namespace Microsoft.Crank.RegressionBot
                     }
                     
                     var resultSet = results
-                        .Select(x => new { Result = x, Token = x.Data.SelectTokens(probe.Path).FirstOrDefault() })
+                        .Select(x => new { Result = x, Token = GetJsonPath(x.Data, probe.Path) })
                         .Where(x => x.Token != null)
-                        .Select(x => new { Result = x.Result, Value = Convert.ToDouble(x.Token)})
+                        .Select(x => new { Result = x.Result, Value = Convert.ToDouble(x.Token.ToString(), System.Globalization.CultureInfo.InvariantCulture)})
                         .ToArray();
 
                     // Find regressions
@@ -638,7 +695,7 @@ namespace Microsoft.Crank.RegressionBot
 
                     if (_options.Verbose)
                     {
-                        Console.WriteLine($"Values: {JsonConvert.SerializeObject(resultSet.Select(x => x.Value).ToArray())}");
+                        Console.WriteLine($"Values: {JsonSerializer.Serialize(resultSet.Select(x => x.Value).ToArray())}");
                     }
 
                     var values = resultSet.Select(x => x.Value).ToArray();
@@ -658,7 +715,7 @@ namespace Microsoft.Crank.RegressionBot
 
                         if (_options.Verbose)
                         {
-                            Console.WriteLine($"Checking {resultSet[i + 3].Value} at {resultSet[i + 3].Result.DateTimeUtc} with values {JsonConvert.SerializeObject(values.Skip(i).Take(5).ToArray())}");
+                            Console.WriteLine($"Checking {resultSet[i + 3].Value} at {resultSet[i + 3].Result.DateTimeUtc} with values {JsonSerializer.Serialize(values.Skip(i).Take(5).ToArray())}");
                         }
 
                         // Measure stdev by picking the StdevCount results before the currently checked one
@@ -666,7 +723,7 @@ namespace Microsoft.Crank.RegressionBot
 
                         if (stdevs.Length < source.StdevCount && probe.Unit == ThresholdUnits.StDev)
                         {
-                            Console.WriteLine($"Not enough values to build a standard deviation: {JsonConvert.SerializeObject(stdevs)}");
+                            Console.WriteLine($"Not enough values to build a standard deviation: {JsonSerializer.Serialize(stdevs)}");
                             continue;
                         }
 
@@ -677,7 +734,7 @@ namespace Microsoft.Crank.RegressionBot
                         
                         if (_options.Verbose)
                         {
-                            Console.WriteLine($"Building stdev ({standardDeviation}) from last {source.StdevCount} values {JsonConvert.SerializeObject(stdevs)}");
+                            Console.WriteLine($"Building stdev ({standardDeviation}) from last {source.StdevCount} values {JsonSerializer.Serialize(stdevs)}");
                         }
 
                         /*                      checked value (included in stdev)
@@ -877,7 +934,7 @@ namespace Microsoft.Crank.RegressionBot
 
                     if (_options.Verbose)
                     {
-                        Console.WriteLine($"Values: {JsonConvert.SerializeObject(resultSet.Select(x => x.DateTimeUtc.ToString("G")).ToArray())}");
+                        Console.WriteLine($"Values: {JsonSerializer.Serialize(resultSet.Select(x => x.DateTimeUtc.ToString("G")).ToArray())}");
                     }
 
                     var values = resultSet.Select(x => x.DateTimeUtc).ToArray();

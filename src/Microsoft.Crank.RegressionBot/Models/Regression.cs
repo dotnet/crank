@@ -49,8 +49,13 @@ namespace Microsoft.Crank.RegressionBot.Models
         {
             // If we are using results with no dependencies (old results, or dependencies not gathered) we generate the ones for dotnet
 
-            var previous = JsonSerializer.Deserialize<JobResults>(PreviousResult.Document, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            var current = JsonSerializer.Deserialize<JobResults>(CurrentResult.Document, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var jsonOptions = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                Converters = { new ObjectJsonConverter() }
+            };
+            var previous = JsonSerializer.Deserialize<JobResults>(PreviousResult.Document, jsonOptions);
+            var current = JsonSerializer.Deserialize<JobResults>(CurrentResult.Document, jsonOptions);
 
             foreach (var jobName in previous.Jobs.Keys)
             {

@@ -14,13 +14,15 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Fluid;
 using Microsoft.Crank.Controller;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using Microsoft.Crank.Models;
 using Octokit;
 using YamlDotNet.Serialization;
 
@@ -35,6 +37,17 @@ namespace Microsoft.Crank.PullRequestBot
         private static readonly HttpClient _httpClient;
         private static readonly HttpClientHandler _httpClientHandler;
         private static readonly FluidParser FluidParser = new FluidParser();
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+            Converters = { new ObjectJsonConverter() }
+        };
+        private static readonly JsonDocumentOptions JsonParseOptions = new()
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        };
 
         // Any comment made by this bot should contain the thumbprint to detect benchmark commands have already been processed 
         private static string Thumbprint = "<!-- pullrequestthumbprint {0} -->";
@@ -52,6 +65,10 @@ namespace Microsoft.Crank.PullRequestBot
             _httpClientHandler.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
 
             _httpClient = new HttpClient(_httpClientHandler);
+
+            TemplateOptions.Default.MemberAccessStrategy.Register<JsonObject, object>((source, name) => GetPropertyValueIgnoreCase(source, name));
+            TemplateOptions.Default.ValueConverters.Add(x => x is JsonObject o ? new Fluid.Values.ObjectValue(o) : null);
+            TemplateOptions.Default.ValueConverters.Add(x => x is JsonValue v ? GetJsonValue(v) : null);
         }
 
         static async Task<int> Main(string[] args)
@@ -569,7 +586,7 @@ namespace Microsoft.Crank.PullRequestBot
 
         public static async Task<Configuration> LoadConfigurationAsync(string configurationFilenameOrUrl)
         {
-            JObject localconfiguration = null;
+            JsonObject localconfiguration = null;
 
             if (!string.IsNullOrWhiteSpace(configurationFilenameOrUrl))
             {
@@ -617,7 +634,7 @@ namespace Microsoft.Crank.PullRequestBot
                 switch (configurationExtension)
                 {
                     case ".json":
-                        localconfiguration = JObject.Parse(configurationContent);
+                        localconfiguration = JsonNode.Parse(configurationContent, documentOptions: JsonParseOptions).AsObject();
                         break;
 
                     case ".yml":
@@ -645,7 +662,7 @@ namespace Microsoft.Crank.PullRequestBot
                         var json = serializer.Serialize(yamlObject);
 
                         // Format json in case the schema validation fails and we need to render error line numbers
-                        localconfiguration = JObject.Parse(json);
+                        localconfiguration = JsonNode.Parse(json, documentOptions: JsonParseOptions).AsObject();
 
                         var schemaFilename = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "pullrequestbot.schema.json");
                         var schema = Json.Schema.JsonSchema.FromFile(schemaFilename, new Json.Schema.BuildOptions { SchemaRegistry = new Json.Schema.SchemaRegistry() });
@@ -656,10 +673,18 @@ namespace Microsoft.Crank.PullRequestBot
                         if (!validationResults.IsValid)
                         {
                             // Create a json debug file with the schema
-                            localconfiguration.AddFirst(new JProperty("$schema", "https://raw.githubusercontent.com/dotnet/crank/main/src/Microsoft.Crank.PullRequestBot/pullrequestbot.schema.json"));
+                            var debugConfiguration = new JsonObject
+                            {
+                                ["$schema"] = "https://raw.githubusercontent.com/dotnet/crank/main/src/Microsoft.Crank.PullRequestBot/pullrequestbot.schema.json"
+                            };
+                            foreach (var property in localconfiguration)
+                            {
+                                debugConfiguration[property.Key] = property.Value?.DeepClone();
+                            }
+                            localconfiguration = debugConfiguration;
 
                             var debugFilename = Path.Combine(Path.GetTempPath(), "configuration.debug.json");
-                            File.WriteAllText(debugFilename, localconfiguration.ToString(Formatting.Indented));
+                            File.WriteAllText(debugFilename, localconfiguration.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
                             var errorBuilder = new StringBuilder();
 
@@ -683,18 +708,18 @@ namespace Microsoft.Crank.PullRequestBot
 
                 // Evaluate templates in variables
                 var rootVariables = localconfiguration["variables"];
-                foreach (JProperty property in localconfiguration["benchmarks"] ?? new JObject())
+                foreach (var property in localconfiguration["benchmarks"]?.AsObject() ?? new JsonObject())
                 {
                     var benchmark = property.Value;
                     var benchmarkVariables = benchmark["variables"];
 
-                    var variables = MergeVariables(rootVariables, benchmarkVariables);
+                    var variables = Microsoft.Crank.Controller.Program.MergeVariables(rootVariables, benchmarkVariables);
                     ApplyTemplates(variables, new TemplateContext(variables.DeepClone()));
 
                     benchmark["variables"] = variables;
                 }
 
-                return localconfiguration.ToObject<Configuration>();
+                return localconfiguration.Deserialize<Configuration>(JsonOptions);
             }
             else
             {
@@ -702,39 +727,34 @@ namespace Microsoft.Crank.PullRequestBot
             }
         }
 
-        private static JObject MergeVariables(params object[] variableObjects)
+        private static void ApplyTemplates(JsonNode node, TemplateContext templateContext)
         {
-            var mergeOptions = new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace, MergeNullValueHandling = MergeNullValueHandling.Merge };
-
-            var result = new JObject();
-
-            foreach (var variableObject in variableObjects)
+            if (node is JsonObject obj)
             {
-                if (variableObject == null || !(variableObject is JObject))
+                foreach (var property in obj.ToArray())
                 {
-                    continue;
-                }
-
-                result.Merge(JObject.FromObject(variableObject), mergeOptions);
-            }
-
-            return result;
-        }
-
-        private static void ApplyTemplates(JToken node, TemplateContext templateContext)
-        {
-            foreach (var token in node.Children())
-            {
-                if (token is JValue jValue)
-                {
-                    if (jValue.Type == JTokenType.String)
+                    if (property.Value is JsonValue value && value.TryGetValue<string>(out var template))
                     {
-                        jValue.Value = ApplyTemplate(jValue.ToString(), templateContext);
+                        obj[property.Key] = JsonValue.Create(ApplyTemplate(template, templateContext));
+                    }
+                    else if (property.Value != null)
+                    {
+                        ApplyTemplates(property.Value, templateContext);
                     }
                 }
-                else
+            }
+            else if (node is JsonArray array)
+            {
+                for (var i = 0; i < array.Count; i++)
                 {
-                    ApplyTemplates(token, templateContext);
+                    if (array[i] is JsonValue value && value.TryGetValue<string>(out var template))
+                    {
+                        array[i] = JsonValue.Create(ApplyTemplate(template, templateContext));
+                    }
+                    else if (array[i] != null)
+                    {
+                        ApplyTemplates(array[i], templateContext);
+                    }
                 }
             }
         }
@@ -749,6 +769,33 @@ namespace Microsoft.Crank.PullRequestBot
                 }
             }
             return template;
+        }
+
+        private static JsonNode GetPropertyValueIgnoreCase(JsonObject source, string name)
+        {
+            if (source.TryGetPropertyValue(name, out var value))
+            {
+                return value;
+            }
+
+            var propertyName = source.Select(x => x.Key).FirstOrDefault(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return propertyName == null ? null : source[propertyName];
+        }
+
+        private static object GetJsonValue(JsonValue value)
+        {
+            using var document = JsonDocument.Parse(value.ToJsonString());
+            var element = document.RootElement;
+
+            return element.ValueKind switch
+            {
+                JsonValueKind.String => element.GetString(),
+                JsonValueKind.Number when element.TryGetInt64(out var number) => number,
+                JsonValueKind.Number => element.GetDouble(),
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null
+            };
         }
 
         private static async Task<IEnumerable<Result>> RunBenchmark(Command command, string accessToken)
