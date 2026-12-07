@@ -40,6 +40,19 @@ and take precedence over SAS credentials in the connection string. Both local
 and Relay listeners allow request bodies up to 10 GiB, subject to Azure Relay
 service limits.
 
+## Building the Docker image
+
+From the repository root:
+
+```sh
+docker build -t crank-agent -f docker/agent/Dockerfile .
+```
+
+The Ubuntu image always attempts to install OpenSSL debug symbols for profiling.
+Ubuntu's debug-symbol repository can lag behind security updates, so the image
+build logs a warning and continues without the symbols if matching packages are
+unavailable. Current OpenSSL packages are not downgraded.
+
 ## Security
 
 The agent accepts trusted job definitions that can execute arbitrary programs and

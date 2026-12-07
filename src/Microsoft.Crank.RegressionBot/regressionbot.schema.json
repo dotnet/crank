@@ -131,7 +131,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "A JSON path to the value to track.",
+          "description": "A JSONPath (RFC 9535) expression selecting the value to track. The first matching value is used. The leading '$' is optional.",
           "examples": [ "jobs.load.results['wrk/rps/mean']" ]
         },
         "threshold": {

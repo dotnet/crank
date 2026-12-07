@@ -2,8 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
+using System.Text.Json.Serialization;
 
 namespace Microsoft.Crank.Models
 {
@@ -15,13 +14,13 @@ namespace Microsoft.Crank.Models
         /// <summary>
         /// An operation used to aggregate the value across multiple sources returning the same measurement
         /// </summary>
-        [JsonConverter(typeof(StringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
         public Operation Reduce { get; set; }
 
         /// <summary>
         /// An operation used to aggregate the measures from the same source
         /// </summary>
-        [JsonConverter(typeof(StringEnumConverter))]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
         public Operation Aggregate { get; set; }
 
         public string ShortDescription { get; set; }

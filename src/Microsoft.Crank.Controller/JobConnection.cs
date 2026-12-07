@@ -10,18 +10,32 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using Microsoft.Crank.Controller.Ignore;
 using Microsoft.Crank.Models;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Microsoft.Crank.Controller
 {
     public class JobConnection
     {
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            Converters = { new ObjectJsonConverter() }
+        };
+        private static readonly JsonDocumentOptions JsonParseOptions = new()
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        };
+
         readonly HttpClient _httpClient;
         readonly HttpClientHandler _httpClientHandler;
 
@@ -109,7 +123,7 @@ namespace Microsoft.Crank.Controller
         {
             _jobName = jobName;
 
-            var content = JsonConvert.SerializeObject(Job);
+            var content = JsonSerializer.Serialize(Job, JsonOptions);
 
             Log.Write($"Starting job '{_jobName}' ...");
 
@@ -560,7 +574,7 @@ namespace Microsoft.Crank.Controller
             {
                 try
                 {
-                    Job = JsonConvert.DeserializeObject<Job>(responseContent);
+                    Job = JsonSerializer.Deserialize<Job>(responseContent, JsonOptions);
                 }
                 catch
                 {
@@ -1036,16 +1050,16 @@ namespace Microsoft.Crank.Controller
             }
         }
 
-        public IEnumerable<JObject> GetBenchmarkDotNetBenchmarks()
+        public IEnumerable<JsonObject> GetBenchmarkDotNetBenchmarks()
         {
             foreach (var jsonResults in _benchmarkDotNetResults.Where(x => x.Key.EndsWith("brief.json")))
             {
-                var brief = JObject.Parse(jsonResults.Value);
-                var benchmarks = brief.Property("Benchmarks").Value as JArray;
+                var brief = JsonNode.Parse(jsonResults.Value, documentOptions: JsonParseOptions).AsObject();
+                var benchmarks = brief["Benchmarks"]?.AsArray();
 
                 foreach (var benchmark in benchmarks)
                 {
-                    yield return benchmark as JObject;
+                    yield return benchmark?.AsObject();
                 }
             }
         }
@@ -1254,7 +1268,7 @@ namespace Microsoft.Crank.Controller
             var uri = Combine(_serverJobUri, "/output/" + _outputCursor);
 
             var jsonLines = await _httpClient.GetStringAsync(uri);
-            var lines = JsonConvert.DeserializeObject<string[]>(jsonLines);
+            var lines = JsonSerializer.Deserialize<string[]>(jsonLines, JsonOptions);
 
             _outputCursor += lines.Length;
 
@@ -1274,7 +1288,7 @@ namespace Microsoft.Crank.Controller
             var uri = Combine(_serverJobUri, "/buildlog/" + _buildCursor);
 
             var jsonLines = await _httpClient.GetStringAsync(uri);
-            var lines = JsonConvert.DeserializeObject<string[]>(jsonLines);
+            var lines = JsonSerializer.Deserialize<string[]>(jsonLines, JsonOptions);
 
             _buildCursor += lines.Length;
 
@@ -1379,7 +1393,7 @@ namespace Microsoft.Crank.Controller
             Log.Verbose("GET " + uri);
 
             var response = await _httpClient.GetStringAsync(uri);
-            var fileNames = JArray.Parse(response).ToObject<string[]>();
+            var fileNames = JsonSerializer.Deserialize<string[]>(response, JsonOptions);
 
             return fileNames;
         }
@@ -1397,7 +1411,7 @@ namespace Microsoft.Crank.Controller
             var uri = Combine(_serverUri, "/info");
             var response = await _httpClient.GetStringAsync(uri);
 
-            return JsonConvert.DeserializeObject<Dictionary<string, object>>(response);
+            return JsonSerializer.Deserialize<Dictionary<string, object>>(response, JsonOptions);
         }
 
         /// <summary>
@@ -1413,7 +1427,7 @@ namespace Microsoft.Crank.Controller
 
             Log.Verbose($"{(int)response.StatusCode} {response.StatusCode} {responseContent}");
 
-            return JsonConvert.DeserializeObject<JobView[]>(responseContent);
+            return JsonSerializer.Deserialize<JobView[]>(responseContent, JsonOptions);
         }      
         
         public async Task<Job> GetJobAsync()
@@ -1425,7 +1439,7 @@ namespace Microsoft.Crank.Controller
 
             response.EnsureSuccessStatusCode();
 
-            return JsonConvert.DeserializeObject<Job>(responseContent);
+            return JsonSerializer.Deserialize<Job>(responseContent, JsonOptions);
         }
 
         private static string Combine(string uri1, string uri2)
