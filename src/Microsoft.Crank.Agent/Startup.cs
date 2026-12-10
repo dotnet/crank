@@ -1270,66 +1270,8 @@ namespace Microsoft.Crank.Agent
 
                                                                 if (!String.IsNullOrEmpty(stats))
                                                                 {
-                                                                    var data = stats.Trim().Split('-');
-
-                                                                    // Format is {value}%
-                                                                    var cpuPercentRaw = data[0];
-
-                                                                    // Format is {used}M/GiB/{total}M/GiB
-                                                                    var workingSetRaw = data[1];
-                                                                    var usedMemoryRaw = workingSetRaw.Split('/')[0].Trim();
-                                                                    var cpu = double.Parse(cpuPercentRaw.Trim('%'));
-                                                                    var rawCpu = cpu;
-
-                                                                    // On Windows the CPU already takes the number or HT into account
-                                                                    if (OperatingSystem == OperatingSystem.Linux)
-                                                                    {
-                                                                        cpu = cpu / realCpuCount;
-                                                                    }
-
-                                                                    cpu = Math.Round(cpu);
-
-                                                                    // MiB, GiB, B ?
-                                                                    var factor = 1;
-                                                                    double memory;
-
-                                                                    if (usedMemoryRaw.EndsWith("GiB"))
-                                                                    {
-                                                                        factor = 1024 * 1024 * 1024;
-                                                                        memory = double.Parse(usedMemoryRaw.Substring(0, usedMemoryRaw.Length - 3));
-                                                                    }
-                                                                    else if (usedMemoryRaw.EndsWith("MiB"))
-                                                                    {
-                                                                        factor = 1024 * 1024;
-                                                                        memory = double.Parse(usedMemoryRaw.Substring(0, usedMemoryRaw.Length - 3));
-                                                                    }
-                                                                    else
-                                                                    {
-                                                                        memory = double.Parse(usedMemoryRaw.Substring(0, usedMemoryRaw.Length - 1));
-                                                                    }
-
-                                                                    var workingSet = (long)(memory * factor);
-
-                                                                    job.Measurements.Enqueue(new Measurement
-                                                                    {
-                                                                        Name = Measurements.BenchmarksWorkingSet,
-                                                                        Timestamp = now,
-                                                                        Value = Math.Ceiling((double)workingSet / 1024 / 1024) // < 1MB still needs to appear as 1MB
-                                                                    });
-
-                                                                    job.Measurements.Enqueue(new Measurement
-                                                                    {
-                                                                        Name = Measurements.BenchmarksCpu,
-                                                                        Timestamp = now,
-                                                                        Value = cpu
-                                                                    });
-
-                                                                    job.Measurements.Enqueue(new Measurement
-                                                                    {
-                                                                        Name = Measurements.BenchmarksCpuRaw,
-                                                                        Timestamp = now,
-                                                                        Value = Math.Round(rawCpu)
-                                                                    });
+                                                                    // Windows CPU percentages already account for the processor count.
+                                                                    RecordDockerStats(job, stats, now, OperatingSystem == OperatingSystem.Linux ? realCpuCount : 1);
 
                                                                     if (job.CollectSwapMemory && OperatingSystem == OperatingSystem.Linux)
                                                                     {
@@ -2040,6 +1982,90 @@ namespace Microsoft.Crank.Agent
             {
                 Log.Error(e, $"Unexpected error");
             }
+        }
+
+        internal static void RecordDockerStats(Job job, string stats, DateTime timestamp, int cpuCount)
+        {
+            var data = stats.Trim().Split('-', 2);
+            var cpuPercentRaw = data[0].Trim().TrimEnd('%');
+
+            if (double.TryParse(cpuPercentRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out var rawCpu)
+                && double.IsFinite(rawCpu) && rawCpu >= 0)
+            {
+                job.Measurements.Enqueue(new Measurement
+                {
+                    Name = Measurements.BenchmarksCpu,
+                    Timestamp = timestamp,
+                    Value = Math.Round(rawCpu / cpuCount)
+                });
+
+                job.Measurements.Enqueue(new Measurement
+                {
+                    Name = Measurements.BenchmarksCpuRaw,
+                    Timestamp = timestamp,
+                    Value = Math.Round(rawCpu)
+                });
+            }
+            else
+            {
+                Log.Warning($"Could not parse Docker CPU usage '{cpuPercentRaw}' for job '{job.Service}' ({job.Id}).");
+            }
+
+            var usedMemoryRaw = data.Length > 1 ? data[1].Split('/')[0].Trim() : "";
+
+            if (TryParseDockerMemory(usedMemoryRaw, out var workingSet))
+            {
+                job.Measurements.Enqueue(new Measurement
+                {
+                    Name = Measurements.BenchmarksWorkingSet,
+                    Timestamp = timestamp,
+                    Value = Math.Ceiling((double)workingSet / 1024 / 1024) // < 1MB still needs to appear as 1MB
+                });
+            }
+            else
+            {
+                Log.Warning($"Could not parse Docker memory usage '{usedMemoryRaw}' for job '{job.Service}' ({job.Id}).");
+            }
+        }
+
+        internal static bool TryParseDockerMemory(string value, out long bytes)
+        {
+            bytes = 0;
+            var memory = value.AsSpan().Trim();
+            var unitStart = memory.Length;
+
+            while (unitStart > 0 && char.IsLetter(memory[unitStart - 1]))
+            {
+                unitStart--;
+            }
+
+            var factor = memory[unitStart..] switch
+            {
+                "B" => 1m,
+                "KiB" => 1024m,
+                "MiB" => 1048576m,
+                "GiB" => 1073741824m,
+                "TiB" => 1099511627776m,
+                "PiB" => 1125899906842624m,
+                "EiB" => 1152921504606846976m,
+                "kB" or "KB" => 1000m,
+                "MB" => 1000000m,
+                "GB" => 1000000000m,
+                "TB" => 1000000000000m,
+                "PB" => 1000000000000000m,
+                "EB" => 1000000000000000000m,
+                _ => 0m
+            };
+
+            if (factor == 0
+                || !decimal.TryParse(memory[..unitStart].Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+                || amount > long.MaxValue / factor)
+            {
+                return false;
+            }
+
+            bytes = (long)(amount * factor);
+            return true;
         }
 
         private static void EnsureSourceFolderExists(string sourceTempDir, Source source = null)
