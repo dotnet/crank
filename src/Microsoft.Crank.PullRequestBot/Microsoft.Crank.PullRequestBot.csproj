@@ -27,7 +27,7 @@
   <ItemGroup>
     <PackageReference Include="System.CommandLine" />
     <PackageReference Include="Octokit" />
-    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Styml" />
     <PackageReference Include="Fluid.Core" />
   </ItemGroup>
 

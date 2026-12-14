@@ -22,7 +22,6 @@ using Microsoft.Crank.Models;
 using Microsoft.Crank.RegressionBot.Models;
 using Microsoft.Data.SqlClient;
 using Octokit;
-using YamlDotNet.Serialization;
 
 namespace Microsoft.Crank.RegressionBot
 {
@@ -43,7 +42,12 @@ namespace Microsoft.Crank.RegressionBot
         static BotOptions _options;
         static IReadOnlyList<Issue> _recentIssues;
 
-        static TemplateOptions _templateOptions = new TemplateOptions();
+        static readonly TemplateOptions _templateOptions = new TemplateOptionsBuilder()
+            .ConfigureMemberAccess(strategy => strategy.Register<JsonObject, object>((obj, name) => GetPropertyValueIgnoreCase(obj, name)))
+            .AddValueConverter(x => x is JsonObject o ? ObjectValue.Create(o) : null)
+            .AddValueConverter(x => x is JsonValue v ? GetJsonValue(v) : null)
+            .Build();
+
         static FluidParser _fluidParser = new FluidParser();
         
         static Program()
@@ -52,15 +56,6 @@ namespace Microsoft.Crank.RegressionBot
             _httpClientHandler.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
 
             _httpClient = new HttpClient(_httpClientHandler);
-
-            _templateOptions.MemberAccessStrategy = UnsafeMemberAccessStrategy.Instance;
-
-            // When a property of a JSON object value is accessed, try to look into its properties
-            _templateOptions.MemberAccessStrategy.Register<JsonObject, object>((source, name) => GetPropertyValueIgnoreCase(source, name));
-
-            // Convert JSON nodes to Fluid values
-            _templateOptions.ValueConverters.Add(x => x is JsonObject o ? new ObjectValue(o) : null);
-            _templateOptions.ValueConverters.Add(x => x is JsonValue v ? GetJsonValue(v) : null);
         }
 
         static async Task<int> Main(string[] args)
@@ -442,27 +437,17 @@ namespace Microsoft.Crank.RegressionBot
                     case ".yml":
                     case ".yaml":
 
-                        var deserializer = new DeserializerBuilder()
-                            .WithNodeTypeResolver(new JsonTypeResolver())
-                            .Build();
-
-                        object yamlObject;
+                        string json;
 
                         try
                         {
-                            yamlObject = deserializer.Deserialize(new StringReader(configurationContent));
+                            json = YamlConverter.ConvertToJson(configurationContent);
                         }
-                        catch (YamlDotNet.Core.SyntaxErrorException e)
+                        catch (System.Text.Yaml.YamlException e)
                         {
                             throw new RegressionBotException($"Error while parsing '{configurationFilenameOrUrl}'\n{e.Message}");
                         }
 
-                        var serializer = new SerializerBuilder()
-                            .JsonCompatible()
-                            .Build();
-
-                        var json = serializer.Serialize(yamlObject);
-                        
                         // Format json in case the schema validation fails and we need to render error line numbers
                         localconfiguration = JsonNode.Parse(json, documentOptions: JsonParseOptions).AsObject();
 

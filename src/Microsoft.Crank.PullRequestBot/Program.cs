@@ -21,10 +21,10 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Fluid;
+using Fluid.Values;
 using Microsoft.Crank.Controller;
 using Microsoft.Crank.Models;
 using Octokit;
-using YamlDotNet.Serialization;
 
 namespace Microsoft.Crank.PullRequestBot
 {
@@ -49,6 +49,12 @@ namespace Microsoft.Crank.PullRequestBot
             CommentHandling = JsonCommentHandling.Skip
         };
 
+        private static readonly TemplateOptions TemplateOptions = new TemplateOptionsBuilder()
+            .ConfigureMemberAccess(strategy => strategy.Register<JsonObject, object>((obj, name) => GetPropertyValueIgnoreCase(obj, name)))
+            .AddValueConverter(x => x is JsonObject o ? ObjectValue.Create(o) : null)
+            .AddValueConverter(x => x is JsonValue v ? GetJsonValue(v) : null)
+            .Build();
+
         // Any comment made by this bot should contain the thumbprint to detect benchmark commands have already been processed 
         private static string Thumbprint = "<!-- pullrequestthumbprint {0} -->";
 
@@ -65,10 +71,6 @@ namespace Microsoft.Crank.PullRequestBot
             _httpClientHandler.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
 
             _httpClient = new HttpClient(_httpClientHandler);
-
-            TemplateOptions.Default.MemberAccessStrategy.Register<JsonObject, object>((source, name) => GetPropertyValueIgnoreCase(source, name));
-            TemplateOptions.Default.ValueConverters.Add(x => x is JsonObject o ? new Fluid.Values.ObjectValue(o) : null);
-            TemplateOptions.Default.ValueConverters.Add(x => x is JsonValue v ? GetJsonValue(v) : null);
         }
 
         static async Task<int> Main(string[] args)
@@ -640,26 +642,16 @@ namespace Microsoft.Crank.PullRequestBot
                     case ".yml":
                     case ".yaml":
 
-                        var deserializer = new DeserializerBuilder()
-                            .WithNodeTypeResolver(new JsonTypeResolver())
-                            .Build();
-
-                        object yamlObject;
+                        string json;
 
                         try
                         {
-                            yamlObject = deserializer.Deserialize(new StringReader(configurationContent));
+                            json = YamlConverter.ConvertToJson(configurationContent);
                         }
-                        catch (YamlDotNet.Core.SyntaxErrorException e)
+                        catch (System.Text.Yaml.YamlException e)
                         {
                             throw new PullRequestBotException($"Error while parsing '{configurationFilenameOrUrl}'\n{e.Message}");
                         }
-
-                        var serializer = new SerializerBuilder()
-                            .JsonCompatible()
-                            .Build();
-
-                        var json = serializer.Serialize(yamlObject);
 
                         // Format json in case the schema validation fails and we need to render error line numbers
                         localconfiguration = JsonNode.Parse(json, documentOptions: JsonParseOptions).AsObject();
@@ -714,7 +706,7 @@ namespace Microsoft.Crank.PullRequestBot
                     var benchmarkVariables = benchmark["variables"];
 
                     var variables = Microsoft.Crank.Controller.Program.MergeVariables(rootVariables, benchmarkVariables);
-                    ApplyTemplates(variables, new TemplateContext(variables.DeepClone()));
+                    ApplyTemplates(variables, new TemplateContext(variables.DeepClone(), TemplateOptions));
 
                     benchmark["variables"] = variables;
                 }
@@ -968,7 +960,7 @@ namespace Microsoft.Crank.PullRequestBot
             IEnumerable<string> rawArgs = args;
             if (options.Variables != null)
             {
-                var templateContext = new TemplateContext(options.Variables);
+                var templateContext = new TemplateContext(options.Variables, TemplateOptions);
                 rawArgs = rawArgs.Select(arg => ApplyTemplate(arg, templateContext));
             }
 

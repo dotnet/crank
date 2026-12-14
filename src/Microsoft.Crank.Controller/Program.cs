@@ -29,7 +29,6 @@ using Microsoft.Azure.Relay;
 using Microsoft.Crank.Controller.Serializers;
 using Microsoft.Crank.Models;
 using Microsoft.Crank.Models.Security;
-using YamlDotNet.Serialization;
 
 namespace Microsoft.Crank.Controller
 {
@@ -38,6 +37,13 @@ namespace Microsoft.Crank.Controller
         private static readonly HttpClient _httpClient;
         private static readonly HttpClientHandler _httpClientHandler;
         private static readonly FluidParser FluidParser = new FluidParser();
+
+        private static readonly TemplateOptions TemplateOptions = new TemplateOptionsBuilder()
+            .ConfigureMemberAccess(strategy => strategy.Register<JsonObject, object>((obj, name) => GetPropertyValueIgnoreCase(obj, name)))
+            .AddValueConverter(x => x is JsonObject o ? ObjectValue.Create(o) : null)
+            .AddValueConverter(x => x is JsonValue v ? GetJsonValue(v) : null)
+            .AddValueConverter(x => x is DateTime v ? ObjectValue.Create(v) : null)
+            .Build();
 
         private static string _tableName = "Benchmarks";
         private static string _sqlConnectionString = "";
@@ -144,11 +150,6 @@ namespace Microsoft.Crank.Controller
             _httpClientHandler.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
 
             _httpClient = new HttpClient(_httpClientHandler);
-
-            TemplateOptions.Default.MemberAccessStrategy.Register<JsonObject, object>((obj, name) => GetPropertyValueIgnoreCase(obj, name));
-            TemplateOptions.Default.ValueConverters.Add(x => x is JsonObject o ? new ObjectValue(o) : null);
-            TemplateOptions.Default.ValueConverters.Add(x => x is JsonValue v ? GetJsonValue(v) : null);
-            TemplateOptions.Default.ValueConverters.Add(x => x is DateTime v ? new ObjectValue(v) : null);
         }
 
         private static char[] barChartChars = " ▁▂▃▄▅▆▇█".ToCharArray();
@@ -602,8 +603,6 @@ namespace Microsoft.Crank.Controller
                     ? _jobOption.Values.ToArray()
                     : configuration.Scenarios[scenarioName].Select(x => x.Key).ToArray()
                     ;
-
-                var serializer = new Serializer();
 
                 string groupId = Guid.NewGuid().ToString("n");
 
@@ -2036,9 +2035,9 @@ namespace Microsoft.Crank.Controller
                 job["Commands"] = MergeVariables(rootCommands, job["Commands"]);
 
                 // Apply templates on variables first
-                ApplyTemplates(variables, new TemplateContext(variables.DeepClone()));
+                ApplyTemplates(variables, new TemplateContext(variables.DeepClone(), TemplateOptions));
 
-                ApplyTemplates(job, new TemplateContext(variables).SetValue("job", job));
+                ApplyTemplates(job, new TemplateContext(variables, TemplateOptions).SetValue("job", job));
 
                 // Variable are merged again in the job such that all variables (root, job, command line) be
                 // available in scripts
@@ -2425,17 +2424,8 @@ namespace Microsoft.Crank.Controller
                     case ".yml":
                     case ".yaml":
 
-                        var deserializer = new DeserializerBuilder()
-                            .WithNodeTypeResolver(new JsonTypeResolver())
-                            .Build();
+                        var json = YamlConverter.ConvertToJson(configurationContent);
 
-                        var yamlObject = deserializer.Deserialize(new StringReader(configurationContent));
-
-                        var serializer = new SerializerBuilder()
-                            .JsonCompatible()
-                            .Build();
-
-                        var json = serializer.Serialize(yamlObject);
                         // Format json in case the schema validation fails and we need to render error line numbers
                         localconfiguration = JsonNode.Parse(json, documentOptions: JsonParseOptions).AsObject();
 

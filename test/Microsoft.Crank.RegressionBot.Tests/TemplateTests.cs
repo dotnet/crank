@@ -15,16 +15,11 @@ namespace Microsoft.Crank.RegressionBot.Tests
 {
     public class TemplateTests
     {
-        static TemplateTests()
-        {
-            TemplateOptions.Default.MemberAccessStrategy.Register<BenchmarksResult>();
-            TemplateOptions.Default.MemberAccessStrategy.Register<DependencyChange>();
-            TemplateOptions.Default.MemberAccessStrategy.Register<Report>();
-            TemplateOptions.Default.MemberAccessStrategy.Register<Regression>();
-            TemplateOptions.Default.MemberAccessStrategy.Register<JsonObject, object>((obj, name) => obj[name]);
-            TemplateOptions.Default.ValueConverters.Add(x => x is JsonObject o ? new ObjectValue(o) : null);
-            TemplateOptions.Default.ValueConverters.Add(x => x is JsonValue v ? GetJsonValue(v) : null);
-        }
+        private static readonly TemplateOptions _templateOptions = new TemplateOptionsBuilder()
+            .ConfigureMemberAccess(strategy => strategy.Register<JsonObject, object>((obj, name) => obj[name]))
+            .AddValueConverter(x => x is JsonObject o ? ObjectValue.Create(o) : null)
+            .AddValueConverter(x => x is JsonValue v ? GetJsonValue(v) : null)
+            .Build();
 
         private readonly ITestOutputHelper _output;
 
@@ -64,7 +59,7 @@ namespace Microsoft.Crank.RegressionBot.Tests
 
             Assert.True(parseIsSuccessful, String.Join("\n", errors));
 
-            var context = new TemplateContext(report);
+            var context = new TemplateContext(report, _templateOptions);
 
             var body = await fluidTemplate.RenderAsync(context);
 
