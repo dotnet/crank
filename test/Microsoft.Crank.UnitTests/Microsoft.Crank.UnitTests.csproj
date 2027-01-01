@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\Microsoft.Crank.Jobs.Bombardier\Microsoft.Crank.Jobs.Bombardier.csproj" />
     <ProjectReference Include="..\..\src\Microsoft.Crank.Jobs.HttpClient\Microsoft.Crank.Jobs.HttpClient.csproj" />
     <ProjectReference Include="..\..\src\Microsoft.Crank.Jobs.K6\Microsoft.Crank.Jobs.K6.csproj" />
+    <ProjectReference Include="..\..\src\Microsoft.Crank.Jobs.Tachy\Microsoft.Crank.Jobs.Tachy.csproj" />
     <ProjectReference Include="..\..\src\Microsoft.Crank.PullRequestBot\Microsoft.Crank.PullRequestBot.csproj" />
     <ProjectReference Include="..\..\src\Microsoft.Crank.RegressionBot\Microsoft.Crank.RegressionBot.csproj" />
   </ItemGroup>
