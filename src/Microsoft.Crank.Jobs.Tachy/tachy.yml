@@ -1,0 +1,153 @@
+variables:
+  headers:
+    none: ''
+    plaintext: '--header "Accept: text/plain,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7" --header "Connection: keep-alive"'
+    html: '--header "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" --header "Connection: keep-alive"'
+    json: '--header "Accept: application/json,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7" --header "Connection: keep-alive"'
+    connectionclose: '--disable-keepalive'
+    grpc: '--header "content-type: application/grpc" --header "TE: trailers"'
+    grpcDeadline: '--header "content-type: application/grpc" --header "TE: trailers" --header "grpc-timeout: 100S"'
+  presetHeaders: none
+
+jobs:
+  tachy:
+    source:
+      repository: https://github.com/dotnet/crank.git
+      branchOrCommit: main
+      project: src/Microsoft.Crank.Jobs.Tachy/Microsoft.Crank.Jobs.Tachy.csproj
+      sourceKey: tachy
+      noBuild: true
+    readyStateText: Tachy Client
+    waitForExit: true
+    variables:
+      connections: 256
+      threads: 0 # 0 = auto (min(CPUs, connections))
+      warmup: 15
+      duration: 15
+      requests: 0
+      timeout: 10
+      rate: 0 # constant target RPS (open-loop + coordinated omission correction)
+      pipeline: 1 # HTTP/1.1 pipelining depth per connection
+      streams: 0 # max concurrent streams per HTTP/2 or HTTP/3 connection (0 = tachy default 100)
+      protocol: # http1 (default) | http2 | h2 | h2c | http3 | h3 | grpc | ws | sse
+      transport: # alias for protocol (bombardier compatibility: fasthttp | http1 | http2)
+      httpVersion: # alias for protocol (httpclient compatibility: 1.1 | 2.0 | 3.0)
+      pacing: # constant (default) | poisson | burst
+      burst: # burst dispatch, e.g. 20:100ms
+      stages: [ ] # list of ramping/spike stages, e.g. [ '10s:1000', '20s:1000' ]
+      uLatency: false # also measure uncorrected wire latency in rate/stage mode
+      timing: false # measure DNS, Connect, TLS/QUIC, TTFB, Transfer phase timing breakdown
+      insecure: true # skip TLS certificate and hostname verification
+      disableKeepAlive: false # send Connection: close and reconnect per request
+      maxRequestsPerConn: 0 # recycle each connection after N requests (0 = unlimited)
+      followRedirects: false # follow same-origin 3xx Location redirects
+      maxRedirects: 0 # max redirects per request chain (0 = tachy default 10)
+      cookies: false # enable per-connection Set-Cookie -> Cookie jar
+      compressed: false # send Accept-Encoding: gzip, deflate, zstd, br
+      acceptEncoding: # custom Accept-Encoding header with transparent decompression
+      compressBody: # compress request body: gzip | deflate | zstd | br
+      verb: # HTTP method (GET when omitted; POST when protocol is grpc)
+      method: # alias for verb
+      body: # inline request body (supports tachy Liquid templates)
+      bodyBase64: # base64-encoded request body (decoded to binary file)
+      bodyFile: # path or url for a file to use as the body content
+      uploadFile: # multipart/form-data upload: FIELD=PATH_OR_URL
+      grpcPayloadHex: # hex-encoded Protobuf payload bytes for gRPC mode
+      wsMessage: # WebSocket message payload
+      script: # path or url of a Lua 5.1 script
+      scriptArgs: [ ] # list of K=V arguments passed via --script-arg
+      scriptBody: false # capture response body for Lua on_response(res.body)
+      scriptHeaders: false # capture response headers for Lua on_response(res.headers)
+      dataFile: # path or url of CSV or JSONL data feeder
+      urlsFile: # path or url of file with URLs/paths (one per line)
+      bodiesFile: # path or url of file with request bodies (one per line)
+      randomParams: false # randomize selection from dataFile/urlsFile/bodiesFile
+      certFile: # path or url for client TLS certificate PEM (mTLS)
+      keyFile: # path or url for client TLS private key PEM (mTLS)
+      cacertFile: # path or url for custom CA certificate bundle PEM
+      tlsMin: # minimum TLS version: 1.2 | 1.3
+      sni: # override TLS SNI hostname
+      unixSocket: # connect via Unix domain socket
+      proxy: # HTTP/HTTPS CONNECT or socks5:// proxy URL
+      resolve: # override DNS: HOST:PORT:IP
+      connectTo: # connect TCP/UDP to alternate HOST:PORT
+      localAddr: # bind client sockets to local source IP
+      basicAuth: # HTTP Basic Auth credentials (USER:PASS)
+      bearer: # Bearer token for Authorization header
+      expectStatus: 0 # count responses not matching status code as validation errors
+      expectBody: # require response body to contain substring
+      verifyHash: false # verify all response bodies share the same FNV-1a hash
+      thresholds: [ ] # list of CI SLA thresholds, e.g. [ 'p99_ms < 25', 'error_rate < 0.01' ]
+      outputFormat: json # json | plain-text
+      tachyVersion: # optional tachy release tag override, e.g. v0.1.0 or latest
+      tachyPath: # optional path to a local tachy binary
+      extraArguments: # optional additional raw CLI arguments passed directly to tachy
+      serverScheme: http
+      serverAddress: localhost
+      serverPort: 5000
+      path: /
+      customHeaders: [ ] # list of headers with the format: '<name1>: <value1>', e.g. [ 'content-type: application/json' ]
+    arguments: >-
+      -c {{connections}}
+      {% if threads != 0 and threads != '0' and threads != blank %}-t {{threads}} {% endif %}
+      -W {{warmup}}
+      -d {{duration}}
+      -n {{requests}}
+      {% if timeout != blank and timeout != 0 and timeout != '0' %}-T {{timeout}} {% endif %}
+      {% if insecure != false and insecure != 'false' %}--insecure {% endif %}
+      -l
+      {% if rate != 0 and rate != '0' and rate != blank %}-R {{rate}} {% endif %}
+      {% if pipeline != 1 and pipeline != '1' and pipeline != 0 and pipeline != '0' and pipeline != blank %}-P {{pipeline}} {% endif %}
+      {% if streams != 0 and streams != '0' and streams != blank %}--max-concurrent-streams {{streams}} {% endif %}
+      {% if protocol != blank %}--protocol {{protocol}} {% elsif transport != blank %}--protocol {{transport}} {% elsif httpVersion != blank %}--protocol {{httpVersion}} {% endif %}
+      {% if pacing != blank %}--pacing {{pacing}} {% endif %}
+      {% if burst != blank %}--burst {{burst}} {% endif %}
+      {% for st in stages %}--stage {{st}} {% endfor %}
+      {% if uLatency == true or uLatency == 'true' %}--u-latency {% endif %}
+      {% if timing == true or timing == 'true' %}--timing {% endif %}
+      {% if disableKeepAlive == true or disableKeepAlive == 'true' %}--disable-keepalive {% endif %}
+      {% if maxRequestsPerConn != 0 and maxRequestsPerConn != '0' and maxRequestsPerConn != blank %}--max-requests-per-conn {{maxRequestsPerConn}} {% endif %}
+      {% if followRedirects == true or followRedirects == 'true' %}--follow-redirects {% endif %}
+      {% if maxRedirects != 0 and maxRedirects != '0' and maxRedirects != blank %}--max-redirects {{maxRedirects}} {% endif %}
+      {% if cookies == true or cookies == 'true' %}--cookies {% endif %}
+      {% if compressed == true or compressed == 'true' %}--compressed {% endif %}
+      {% if acceptEncoding != blank %}--accept-encoding "{{acceptEncoding | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endif %}
+      {% if compressBody != blank %}--compress-body {{compressBody}} {% endif %}
+      {% if verb != blank %}-m {{verb}} {% elsif method != blank %}-m {{method}} {% endif %}
+      {{headers[presetHeaders]}}
+      {% for h in customHeaders %}--header "{{h | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endfor %}
+      {% if body != blank %}-b "{{body | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endif %}
+      {% if bodyBase64 != blank %}--body-base64 {{bodyBase64}} {% endif %}
+      {% if bodyFile != blank %}-f "{{bodyFile}}" {% endif %}
+      {% if uploadFile != blank %}--upload-file "{{uploadFile}}" {% endif %}
+      {% if grpcPayloadHex != blank %}--grpc-payload-hex {{grpcPayloadHex}} {% endif %}
+      {% if wsMessage != blank %}--ws-message "{{wsMessage | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endif %}
+      {% if script != blank %}-s "{{script}}" {% endif %}
+      {% for sa in scriptArgs %}--script-arg "{{sa | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endfor %}
+      {% if scriptBody == true or scriptBody == 'true' %}--script-body {% endif %}
+      {% if scriptHeaders == true or scriptHeaders == 'true' %}--script-headers {% endif %}
+      {% if dataFile != blank %}--data-file "{{dataFile}}" {% endif %}
+      {% if urlsFile != blank %}--urls-file "{{urlsFile}}" {% endif %}
+      {% if bodiesFile != blank %}--bodies-file "{{bodiesFile}}" {% endif %}
+      {% if randomParams == true or randomParams == 'true' %}--random-params {% endif %}
+      {% if certFile != blank %}--cert "{{certFile}}" {% endif %}
+      {% if keyFile != blank %}--key "{{keyFile}}" {% endif %}
+      {% if cacertFile != blank %}--cacert "{{cacertFile}}" {% endif %}
+      {% if tlsMin != blank %}--tls-min {{tlsMin}} {% endif %}
+      {% if sni != blank %}--sni {{sni}} {% endif %}
+      {% if unixSocket != blank %}--unix-socket "{{unixSocket}}" {% endif %}
+      {% if proxy != blank %}--proxy "{{proxy}}" {% endif %}
+      {% if resolve != blank %}--resolve {{resolve}} {% endif %}
+      {% if connectTo != blank %}--connect-to {{connectTo}} {% endif %}
+      {% if localAddr != blank %}--local-addr {{localAddr}} {% endif %}
+      {% if basicAuth != blank %}--basic-auth "{{basicAuth | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endif %}
+      {% if bearer != blank %}--bearer "{{bearer | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endif %}
+      {% if expectStatus != 0 and expectStatus != '0' and expectStatus != blank %}--expect-status {{expectStatus}} {% endif %}
+      {% if expectBody != blank %}--expect-body "{{expectBody | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endif %}
+      {% if verifyHash == true or verifyHash == 'true' %}--verify-hash {% endif %}
+      {% for th in thresholds %}--threshold "{{th | replace: '\\', '\\\\' | replace: '"', '\\"'}}" {% endfor %}
+      {% if outputFormat != blank %}-o {{outputFormat}} {% endif %}
+      {% if tachyVersion != blank %}--tachy-version {{tachyVersion}} {% endif %}
+      {% if tachyPath != blank %}--tachy-path "{{tachyPath}}" {% endif %}
+      {% if extraArguments != blank %}{{extraArguments}} {% endif %}
+      {% if serverUri == blank %}{{serverScheme}}://{{serverAddress}}{% if serverPort != blank %}:{{serverPort}}{% endif %}{{path}}{% else %}{{serverUri}}{% if serverPort != blank %}:{{serverPort}}{% endif %}{{path}}{% endif %}

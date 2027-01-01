@@ -162,6 +162,7 @@ namespace Microsoft.Crank.UnitTests
         [InlineData("Microsoft.Crank.Jobs.Bombardier", "Microsoft.Crank.Jobs.Bombardier.Program")]
         [InlineData("Microsoft.Crank.Jobs.HttpClient", "Microsoft.Crank.Jobs.HttpClientClient.Program")]
         [InlineData("Microsoft.Crank.Jobs.K6", "Microsoft.Crank.Jobs.K6.Program")]
+        [InlineData("Microsoft.Crank.Jobs.Tachy", "Microsoft.Crank.Jobs.Tachy.Program")]
         [InlineData("crank-pr", "Microsoft.Crank.PullRequestBot.Program")]
         [InlineData("Microsoft.Crank.RegressionBot", "Microsoft.Crank.RegressionBot.Program")]
         public async Task TrustedContentClientsRejectUntrustedServerCertificates(string assemblyName, string typeName)
@@ -180,6 +181,7 @@ namespace Microsoft.Crank.UnitTests
         [InlineData("crank-agent", "Microsoft.Crank.Agent.Startup")]
         [InlineData("Microsoft.Crank.Jobs.Bombardier", "Microsoft.Crank.Jobs.Bombardier.Program")]
         [InlineData("Microsoft.Crank.Jobs.K6", "Microsoft.Crank.Jobs.K6.Program")]
+        [InlineData("Microsoft.Crank.Jobs.Tachy", "Microsoft.Crank.Jobs.Tachy.Program")]
         public async Task BenchmarkOnlyClientsStillAcceptSelfSignedTargets(string assemblyName, string typeName)
         {
             await using var server = await LoopbackServer.StartAsync(context =>

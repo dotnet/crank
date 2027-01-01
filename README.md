@@ -23,6 +23,7 @@ There are also some built in jobs:
 - [wrk](src/Microsoft.Crank.Jobs.Wrk) - An http client benchmarking tool. This tool is used when benchmarking TechEmpower https://github.com/wg/wrk (Linux only).
 - [wrk2](src/Microsoft.Crank.Jobs.Wrk2) - An http client benchmarking tool optimized for latency testing https://github.com/giltene/wrk2 (Linux only).
 - [bombardier](src/Microsoft.Crank.Jobs.Bombardier) - A go based http client benchmarking tool https://github.com/codesenberg/bombardier (cross-platform).
+- [tachy](src/Microsoft.Crank.Jobs.Tachy) - A single-binary HTTP/1.1, HTTP/2, HTTP/3, gRPC, WebSocket & SSE load generator with fixed-rate HDR latency, pipelining, and Lua scripting https://sebastienros.github.io/tachy (cross-platform).
 
 ## Get Started
 
